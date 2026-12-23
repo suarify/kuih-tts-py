@@ -16,7 +16,7 @@ from .voices import (
     resolve_voice,
 )
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 __all__ = [
     "KuihTTS", "load_tts", "speak", "speak_wav", "stream",

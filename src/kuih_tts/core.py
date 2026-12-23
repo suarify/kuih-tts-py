@@ -140,7 +140,7 @@ class KuihTTS:
 
     @classmethod
     def load(cls, voice=DEFAULT_VOICE, size=DEFAULT_SIZE, *, model=None, file=None,
-             hf_token=None, local_path=None):
+             hf_token=None, local_path=None, warmup=True):
         import onnxruntime as ort
         key, info, size_key, cfg = resolve_voice(voice, size)
         if model:
@@ -158,11 +158,12 @@ class KuihTTS:
             rojak_mod, local_mod = _rojak_modules()
             g = rojak_mod.RojakG2P()
             inst = cls(key, info, size_key, cfg, session, g, None)
-        try:
-            warm = "汝食飽未？" if info["hokkien"] else "Selamat pagi."
-            inst.synth_chunk(inst.phonemize(warm)[0])
-        except Exception as e:  # noqa: BLE001 - warm-up is best-effort
-            print(f"KuihTTS: warm-up synthesis failed: {e}", file=sys.stderr)
+        if warmup:
+            try:
+                warm = "汝食飽未？" if info["hokkien"] else "Selamat pagi."
+                inst.synth_chunk(inst.phonemize(warm)[0])
+            except Exception as e:  # noqa: BLE001 - warm-up is best-effort
+                print(f"KuihTTS: warm-up synthesis failed: {e}", file=sys.stderr)
         return inst
 
     @classmethod
