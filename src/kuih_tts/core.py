@@ -206,7 +206,7 @@ class KuihTTS:
         return [c for c in out if len(c) > 2]
 
     # -- synthesis --------------------------------------------------------
-    def synth_chunk(self, ids, speed=1.0, pitch=None, range_=1.0, eq="match"):
+    def synth_chunk(self, ids, speed=1.0, pitch=None, range_=1.0, eq="match", volume=1.0):
         if pitch is None:
             pitch = self.cfg.pitch
         f = lambda v: np.array([v], dtype=np.float32)  # noqa: E731
@@ -222,16 +222,23 @@ class KuihTTS:
         if not out.size or not np.isfinite(out).all():
             raise RuntimeError("Invalid waveform from model")
         table = _EQ.get(f"{self.voice}-{self.size}") if self.cfg.eq else None
-        return _apply_eq(out, eq, table)
+        audio = _apply_eq(out, eq, table)
+        v = float(volume) if volume is not None else 1.0
+        if v != 1.0:
+            audio = (audio * max(0.0, v)).astype(np.float32)
+            pk = float(np.abs(audio).max()) if audio.size else 0.0
+            if pk > 0.99:
+                audio = (audio * (0.99 / pk)).astype(np.float32)
+        return audio
 
-    def stream(self, text, speed=1.0, pitch=None, range_=1.0, eq="match", pause=0.12):
+    def stream(self, text, speed=1.0, pitch=None, range_=1.0, eq="match", volume=1.0, pause=0.12):
         """Yield one float32 array per sentence, with a short gap between."""
         gap = np.zeros(int(round(pause * SAMPLE_RATE)), dtype=np.float32)
         emitted = False
         for ids in self.phonemize(text):
             if emitted:
                 yield gap.copy()
-            yield self.synth_chunk(ids, speed=speed, pitch=pitch, range_=range_, eq=eq)
+            yield self.synth_chunk(ids, speed=speed, pitch=pitch, range_=range_, eq=eq, volume=volume)
             emitted = True
 
     def speak(self, text, **kwargs):
