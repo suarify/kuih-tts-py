@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kuih-tts"
+version = "0.1.0"
+description = "Malaysian rojak text-to-speech (Singlish/BM/Mandarin/Tamil/Hokkien) running locally with Kuih ONNX voices"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Suarify", email = "suarify.my@gmail.com" }]
+dependencies = [
+    "onnxruntime>=1.17",
+    "numpy",
+    "soundfile",
+    "huggingface-hub>=0.24",
+    "misaki==0.9.4",
+]
+keywords = ["tts", "text-to-speech", "malay", "singlish", "mandarin", "tamil", "hokkien", "onnx", "kuih-tts", "suarify"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+kuih-tts = "kuih_tts.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/suarify/kuih-tts-py"
+Repository = "https://github.com/suarify/kuih-tts-py"
+Issues = "https://github.com/suarify/kuih-tts-py/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+kuih_tts = [
+    "eq_data.json",
+    "frontend/*.py",
+    "frontend/*.json",
+    "frontend/data/*",
+    "frontend/vendor/*",
+    "frontend/vendor/paradee_hokkien/*",
+]
