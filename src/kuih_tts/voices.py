@@ -37,7 +37,7 @@ _BYTES_1M = {
     "yeelian": 986120, "yiklung": 986248,
 }
 _BYTES_9M = {
-    "yeeling": 9270946, "yiklun": 9271074, "yamini": 9270946, "yogesh": 9271074,
+    "yeeling": 9271151, "yiklun": 9271074, "yamini": 9270946, "yogesh": 9271074,
     "yana": 9270946, "yazir": 9271074, "yashini": 9270946, "yogeshan": 9271074,
     "yeelian": 9270946, "yiklung": 9271074,
 }
@@ -56,9 +56,9 @@ def _rojak(name, kind, file2, file9, r1, s1, r2, s2, r9, s9, eq, pitch=0.0, repo
 
 VOICES = {
     "yeeling": {"name": "Yeeling", "gender": "female", "tamil": False, "hokkien": False,
-                "sizes": _rojak("yeeling", "rojak", "kuih-tts-2m-lenglui-0.1.onnx", "yeeling_v0.3_int8.onnx",
-                                0.033, 30.4, 0.039, 25.9, 0.043, 23.3, False, 1.0,
-                                _repo("yeeling", "rojak", "9mb", "0.3"))},
+                "sizes": _rojak("yeeling", "rojak", "kuih-tts-2m-lenglui-0.1.onnx", "yeeling_v0.2_int8.onnx",
+                                0.033, 30.4, 0.039, 25.9, 0.047, 21.4, False, 1.0,
+                                _repo("yeeling", "rojak", "9mb", "0.2"))},
     "yiklun": {"name": "Yiklun", "gender": "male", "tamil": False, "hokkien": False,
                "sizes": _rojak("yiklun", "rojak", "kuih-tts-2m-lengchai-0.1.onnx", "yeelun_v1_int8.onnx",
                                0.040, 24.8, 0.047, 21.2, 0.049, 20.4, False)},
@@ -134,7 +134,7 @@ def list_voices():
 
 def resolve_model(voice=DEFAULT_VOICE, size=None, model=None, file=None):
     key, info, size_key, cfg = resolve_voice(voice, size)
-    standard = ("kuih-tts-9m-yeeling-0.3" if key == "yeeling" and size_key == "9m"
+    standard = ("kuih-tts-9m-yeeling-0.2" if key == "yeeling" and size_key == "9m"
                 else f"kuih-tts-{size_key}-{key}-{'1.0' if size_key == '9m' else '0.1'}")
     return {"voice": key, "size": size_key, "repo": model or cfg.repo,
             "file": file or cfg.file, "card": cfg.card, "standard": standard}

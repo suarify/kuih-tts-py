@@ -19,7 +19,8 @@ def test_registry():
     assert resolve_voice("yeeling")[2] == "1m"
     assert resolve_voice("yeelian")[2] == "1m"
     assert resolve_voice("yiklung", "9m")[3].file == "yiklung_v1_int8.onnx"
-    assert resolve_model("yeeling", size="9m")["repo"].endswith("9mb-v0.3")
+    assert resolve_model("yeeling", size="9m")["repo"].endswith("9mb-v0.2")
+    assert resolve_model("yeeling", size="9m")["file"] == "yeeling_v0.2_int8.onnx"
     assert resolve_model("yana", size="9m")["file"] == "yana_v1_int8.onnx"
 
 

@@ -209,10 +209,15 @@ class KuihTTS:
         if pitch is None:
             pitch = self.cfg.pitch
         f = lambda v: np.array([v], dtype=np.float32)  # noqa: E731
-        out = self.session.run(None, {
-            "input_ids": np.array([ids], dtype=np.int64),
-            "speed": f(speed), "pitch": f(pitch), "range": f(range_),
-        })[0].squeeze()
+        # Some graphs declare fewer inputs (e.g. Yeeling 9M v0.2 has no
+        # pitch/range); only feed the controls the session declares.
+        names = {i.name for i in self.session.get_inputs()}
+        feeds = {"input_ids": np.array([ids], dtype=np.int64), "speed": f(speed)}
+        if not names or "pitch" in names:
+            feeds["pitch"] = f(pitch)
+        if not names or "range" in names:
+            feeds["range"] = f(range_)
+        out = self.session.run(None, feeds)[0].squeeze()
         if not out.size or not np.isfinite(out).all():
             raise RuntimeError("Invalid waveform from model")
         table = _EQ.get(f"{self.voice}-{self.size}") if self.cfg.eq else None
