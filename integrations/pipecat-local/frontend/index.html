@@ -30,7 +30,7 @@
   .links a { color: #265c36; font-weight: 700; }
   .hero-img { display: block; width: min(430px, 100%); height: auto; margin: .5rem auto; border: 2px solid #16303d; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; box-shadow: 3px 4px 0 rgba(22,48,61,.18); }
   #kuihAvatar { text-align: center; margin: .2rem 0 .4rem; }
-  #kuihAvatar svg { width: 170px; max-width: 60vw; height: auto; }
+  #kuihAvatar svg { width: 140px; max-width: 40vw; height: auto; }
   .lapis-body { transform-box: fill-box; transform-origin: 50% 92%; }
   .eye, .mouth, .layer, .arm-l, .arm-r { transform-box: fill-box; transform-origin: center; }
   .state-idle .lapis-body { animation: kuihFidget 3.2s ease-in-out infinite; }
@@ -61,7 +61,7 @@
   details.card > summary::-webkit-details-marker { display: none; }
   details.card > summary::before { content: '▸ '; color: #265c36; }
   details.card[open] > summary::before { content: '▾ '; }
-  #kuihAvatar { margin: 1rem auto -0.4rem; position: relative; z-index: 1; }
+  #kuihAvatar { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; z-index: 40; filter: drop-shadow(0 4px 10px rgba(22,48,61,.25)); }
   .state-idle .mouth-smile, .state-idle .mouth-open { display: none; }
   .state-listening .mouth-flat, .state-listening .mouth-open { display: none; }
   .state-talking .mouth-flat, .state-talking .mouth-smile { display: none; }
@@ -123,7 +123,7 @@
     </div>
     <div id="llmModelWrap">
       <label for="llmModel">LLM model name</label>
-      <input type="text" id="llmModel" value="qwen2.5-0.5b-instruct">
+      <input type="text" id="llmModel" value="qwen2.5-1.5b-instruct">
     </div>
   </div>
   <div class="row">
@@ -184,11 +184,14 @@
   </div>
   <div class="row">
     <div>
-      <label for="llmPreset">LLM model preset (small, fast, local)</label>
+      <label for="llmPreset">LLM model preset (local, up to ~1 GB)</label>
       <select id="llmPreset">
         <option value="">Custom / current fields below</option>
-        <option value="lfm|lfm2.5-350m">LFM2.5-350M Q4_K_M (default)</option>
-        <option value="custom|qwen2.5-0.5b-instruct" selected>Qwen2.5-0.5B Instruct Q4_K_M (default)</option>
+        <option value="custom|qwen2.5-1.5b-instruct" selected>Qwen2.5-1.5B Instruct Q4_K_M (default, smarter)</option>
+        <option value="custom|gemma-3-1b-it">Gemma 3 1B it Q4_K_M (806 MB)</option>
+        <option value="custom|qwen3-0.6b">Qwen3-0.6B Q8_0 (639 MB)</option>
+        <option value="lfm|lfm2.5-350m">LFM2.5-350M Q4_K_M</option>
+        <option value="custom|qwen2.5-0.5b-instruct">Qwen2.5-0.5B Instruct Q4_K_M (fastest)</option>
         <option value="custom|smollm2-360m-instruct">SmolLM2-360M Instruct Q8_0</option>
         <option value="custom|gemma-3-270m-it">Gemma 3 270M it Q8_0 (292 MB)</option>
         <option value="custom|gemma-4-e2b-it">Gemma 4 E2B it (self-hosted, multi-GB)</option>
@@ -298,9 +301,9 @@
       <button id="infoClose" class="plain" type="button" style="float:right">×</button>
       <span class="stage">MORE INFORMATION</span>
       <h3 style="margin:.4rem 0 .2rem">Kuih Pipecat voice bot tester</h3>
-      <p class="hint" style="margin-top:0">Talk normally and the bot listens, transcribes with Scicom STT, thinks with the selected LLM, and speaks back with Kuih — then listens again. Use headphones so speaker output is not picked up as your next turn. The kuih lapis above the live box shows the state: flat mouth when idle, smile while listening, open mouth while talking. Click the kuih to start the conversation (and it smiles back).</p>
+      <p class="hint" style="margin-top:0">Talk normally and the bot listens, transcribes with Scicom STT, thinks with the selected LLM, and speaks back with Kuih — then listens again. Use headphones so speaker output is not picked up as your next turn. The kuih lapis floats in the middle of the screen and follows you as you scroll, showing the state: flat mouth when idle, smile while listening, open mouth while talking. Click the kuih to start the conversation (and it smiles back).</p>
       <p class="hint"><strong>Interrupting and fillers (Pipecat-style):</strong> you can talk over the bot while it is speaking — sustained speech with at least two real words stops its playback and becomes your turn, mirroring Pipecat VADParams (start 0.2 s, longer stop) and its MinWords turn-start gate. Short backchannels and fillers (“uhm”, “ah”, “mhm”, “yeah”) do not interrupt and are stripped from your transcript, so thinking sounds never become a fake turn. Headphones still help, because without them the bot’s own voice can be heard by the mic.</p>
-      <p class="hint"><strong>Self-hosted LLM (no WebGPU, no cloud):</strong> everything runs on your own machine or server. Serve Qwen2.5-0.5B (default, fast) or a bigger GGUF such as Gemma 4 E2B with the Docker Compose bundle: download the GGUF into <code>integrations/pipecat-local/models/llm/</code>, run <code>docker compose up -d --build</code> there, then pick the “Docker Compose (llm:8080)” endpoint preset in Settings. See the README in that folder for the exact commands.</p>
+      <p class="hint"><strong>Self-hosted LLM (no WebGPU, no cloud):</strong> everything runs on your own machine or server. Serve Qwen2.5-1.5B (default, smarter) or a bigger GGUF such as Gemma 4 E2B with the Docker Compose bundle: download the GGUF into <code>integrations/pipecat-local/models/llm/</code>, run <code>docker compose up -d --build</code> there, then pick the “Docker Compose (llm:8080)” endpoint preset in Settings. See the README in that folder for the exact commands.</p>
       <p class="hint"><strong>Settings in one line each:</strong> Scicom Transducer is the default ASR engine (CTC is the alternative). LLM endpoint presets cover llama.cpp on localhost, llama.cpp in Docker Compose, Ollama, the OpenAI API, or a custom URL — Friendly and Echo need no server at all. Kuih voices: Yiklun (default) and the other rojak voices switch English, Melayu, Mandarin and Singlish mid-sentence; Yiklung/Yeelian are Hokkien-only and Yeeling/Yiklung (Cantonese) are Cantonese-only, and the server automatically falls back to a rojak voice for non-Hanzi text in those voices. <strong>Save</strong> reloads options, restarts the live conversation if it was running, and closes this settings panel after 1.5 seconds.</p>
       <p class="hint"><strong>Run it:</strong> locally with <code>uvicorn fe_server:app --port 8001</code> plus llama.cpp on 8080 for the Qwen preset, or all-in-Docker with <code>docker compose up -d --build</code> in <code>integrations/pipecat-local/</code> (download the Qwen GGUF into <code>models/llm/</code> first, then pick the Docker Compose endpoint preset). The 1–4 sections and the cascade log below are collapsed by default — tap a heading to expand a hop and test it manually.</p>
       <p class="links">
@@ -483,11 +486,11 @@ async function samplesToWav16(samples, rate) {
   } finally { ctx.close(); }
 }
 
-async function speakText(text, voice, size, format) {
+async function speakText(text, voice, size, format, signalOverride) {
   const r = await fetch(base() + '/api/speak', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, voice, size, format }),
-    signal: aborter ? aborter.signal : undefined,
+    signal: signalOverride !== undefined ? signalOverride : (aborter ? aborter.signal : undefined),
   });
   if (!r.ok) {
     let m = 'HTTP ' + r.status;
@@ -710,13 +713,39 @@ function takeLongClause(buffer) {
   if (!piece) return null;
   return { piece, remain: buffer.slice(cut + 1).trimStart() };
 }
-window.__streamHelpersForTest = { splitSentences, takeLongClause };
+// Backchannel filler played while the LLM/TTS is still loading a reply, so a
+// thinking pause sounds like a person ("uhm…") instead of dead air. The clip
+// is pre-synthesized in the background at live start (per voice+size) and only
+// played if the first real sentence is not ready within ~350 ms.
+const FILLER_VARIANTS = ['Uhm… sekejap ya lah.', 'Hmm… okay lah, saya fikir jap.', 'Ah… boleh, dengar dulu ya.'];
+let fillerCache = { key: null, blob: null, promise: null, controller: null };
+let fillerRotate = 0;
+function fillerKey() { return $('voice').value + '|' + $('size').value; }
+function prefetchFillerClip() {
+  const key = fillerKey();
+  if (fillerCache.key === key && (fillerCache.blob || fillerCache.promise)) return fillerCache.promise;
+  const text = FILLER_VARIANTS[fillerRotate % FILLER_VARIANTS.length];
+  fillerRotate++;
+  const controller = new AbortController();
+  const promise = speakText(text, $('voice').value, $('size').value, 'wav', controller.signal)
+    .then((b) => { if (fillerCache.key === key) fillerCache.blob = b; return b; })
+    .catch(() => { if (fillerCache.key === key) fillerCache.promise = null; return null; });
+  fillerCache = { key, blob: null, promise, controller };
+  return promise;
+}
+async function getFillerBlob(timeoutMs) {
+  if (fillerCache.key === fillerKey() && fillerCache.blob) return fillerCache.blob;
+  const p = prefetchFillerClip();
+  if (!p) return null;
+  return await Promise.race([p, new Promise((r) => setTimeout(() => r(null), timeoutMs))]);
+}
+window.__streamHelpersForTest = { splitSentences, takeLongClause, prefetchFillerClip, getFillerBlob };
 
 async function chatAndSpeakStreaming(heard, bubbleEl) {
   aborter = new AbortController();
   const queue = [];
   let sentencesQueued = 0;
-  let notify = null, streamDone = false, buffer = '', fullReply = '';
+  let notify = null, streamDone = false, buffer = '', fullReply = '', firstSentenceReady = false;
   const wake = () => { if (notify) { const n = notify; notify = null; n(); } };
   const nextSentence = async () => {
     while (!queue.length && !streamDone) await new Promise((res) => { notify = res; });
@@ -733,9 +762,11 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
         for (const s of split.sentences) { if (sentencesQueued < 3) { queue.push(s); sentencesQueued++; wake(); } }
         const clause = takeLongClause(buffer);
         if (clause) { buffer = clause.remain; queue.push(clause.piece); sentencesQueued++; wake(); }
+        if (queue.length) firstSentenceReady = true;
       });
       const fin = splitSentences(buffer, true);
       for (const s of fin.sentences) queue.push(s);
+      if (queue.length) firstSentenceReady = true;
       if (res.fallback) log('LLM unreachable (' + String(res.llm_error || '').slice(0, 160) + '). Friendly fallback used.');
       return res;
     } finally {
@@ -746,6 +777,16 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
   playlistActive = true;
   try {
     if ($('recordPlayback').checked) await startPlaybackRecording();
+    if ($('format').value !== 'pcm') {
+      const fb = await getFillerBlob(350);
+      if (fb && !firstSentenceReady && !(aborter && aborter.signal.aborted)) {
+        log('Live: filler backchannel while thinking…');
+        setAvatarState('talking');
+        liveBotSpeaking = true;
+        try { await playAudioBlob(fb); } catch (e) { /* filler is best-effort */ }
+        liveBotSpeaking = false;
+      }
+    }
     let prefetch = null;
     while (true) {
       let sentence, blob;
@@ -919,7 +960,7 @@ function interruptGate({ loudMs = 0, interimText = '' } = {}) {
   const loudSecs = loudMs / 1000;
   if (loudSecs < INTERRUPT_LOUD_SECS) return { interrupt: false, reason: 'too-brief' };
   if (lexicalWordCount(interimText) >= INTERRUPT_MIN_WORDS) return { interrupt: true, reason: 'min-words' };
-  if (!String(interimText || '').trim() && loudSecs >= 0.9) return { interrupt: true, reason: 'loud-no-interim' };
+  if (!String(interimText || '').trim() && loudSecs >= 0.6) return { interrupt: true, reason: 'loud-no-interim' };
   return { interrupt: false, reason: String(interimText || '').trim() ? 'filler-or-too-few-words' : 'awaiting-interim' };
 }
 window.__vadHelpersForTest = { lexicalWordCount, isFillerOnly, stripFillers, interruptGate, VAD_START_SECS, VAD_STOP_SECS, INTERRUPT_MIN_WORDS };
@@ -1075,6 +1116,10 @@ function confirmInterrupt(now, reason) {
   }
   liveBotSpeaking = false;
 }
+window.__liveInterruptForTest = {
+  confirmInterrupt,
+  getState: () => ({ botSpeaking: liveBotSpeaking, candidate: liveInterruptCandidate, recording: liveRecording, playlistActive }),
+};
 
 function liveTick() {
   if (!liveActive || !liveAnalyser) return;
@@ -1127,7 +1172,7 @@ function liveTick() {
       liveInterruptLoudMs += 50;
       liveInterruptQuietMs = 0;
       liveLastLoud = now;
-      if (liveInterruptLoudMs >= 300 && now - liveInterimTimer > 400 && !liveInterimBusy) {
+      if (liveInterruptLoudMs >= 200 && now - liveInterimTimer > 400 && !liveInterimBusy) {
         liveInterimTimer = now;
         liveInterimTranscribe(liveGen);
       }
@@ -1206,6 +1251,7 @@ async function startLive() {
   liveActive = true;
   liveTimer = setInterval(liveTick, 50);
   $('liveBtn').textContent = 'Stop live conversation';
+  prefetchFillerClip();
   setLiveStatus('Listening... speak now (use headphones)');
   liveBubble('bot', 'Listening. Speak now, then pause and I will reply.');
   log('Live conversation started. Speak, then pause.');
@@ -1221,6 +1267,7 @@ function stopLive() {
   liveInterimText = '';
   livePendingWav = null;
   liveStartCandMs = 0;
+  if (fillerCache.controller) { try { fillerCache.controller.abort(); } catch (e) {} }
   stopCurrentSpeakSource();
   if (livePlayerWaiter) { const w = livePlayerWaiter; livePlayerWaiter = null; w(); }
   if (aborter) aborter.abort();

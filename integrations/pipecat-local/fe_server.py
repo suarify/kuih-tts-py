@@ -118,7 +118,7 @@ def options():
         ],
         "formats": ["wav", "mp3", "flac", "opus", "pcm"],
         "llm_default_base_url": os.getenv("LLM_BASE_URL", "http://localhost:8080/v1"),
-        "llm_default_model": os.getenv("LLM_MODEL", "qwen2.5-0.5b-instruct"),
+        "llm_default_model": os.getenv("LLM_MODEL", "qwen2.5-1.5b-instruct"),
         "voices": [
             {"key": v["key"], "name": v["name"], "sizes": list(v["sizes"].keys())}
             for v in list_voices()
@@ -340,7 +340,7 @@ async def chat(payload: dict):
     if provider == "echo":
         return {"reply": text, "provider": provider}
     base_url = str(payload.get("base_url") or os.getenv("LLM_BASE_URL", "http://localhost:8080/v1")).rstrip("/")
-    model = str(payload.get("model") or os.getenv("LLM_MODEL", "lfm2.5-350m"))
+    model = str(payload.get("model") or os.getenv("LLM_MODEL", "qwen2.5-1.5b-instruct"))
     api_key = str(payload.get("api_key") or os.getenv("LLM_API_KEY", "local"))
     import httpx
 
@@ -429,7 +429,7 @@ async def chat_stream(payload: dict):
             yield ev({"type": "done", "reply": reply, "provider": provider})
             return
         base_url = str(payload.get("base_url") or os.getenv("LLM_BASE_URL", "http://localhost:8080/v1")).rstrip("/")
-        model = str(payload.get("model") or os.getenv("LLM_MODEL", "lfm2.5-350m"))
+        model = str(payload.get("model") or os.getenv("LLM_MODEL", "qwen2.5-1.5b-instruct"))
         api_key = str(payload.get("api_key") or os.getenv("LLM_API_KEY", "local"))
         system_prompt = str(payload.get("system_prompt") or "").strip() or _FRIENDLY_SYSTEM_PROMPT
         body = {

@@ -2,7 +2,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File .\start-local.ps1
 #
-# Starts llama.cpp (Qwen2.5-0.5B, if found) on 8080 and the tester server
+# Starts llama.cpp (Qwen2.5-1.5B default, if found) on 8080 and the tester server
 # (fe_server) on 8001 as detached processes, waits until both answer, then
 # opens http://127.0.0.1:8001/ in your browser.
 #
@@ -13,7 +13,7 @@
 #   PYTHON_EXE   python used for fe_server (default: known venv, else PATH python)
 #   LLAMA_EXE    llama-server.exe path (default: known temp install, else PATH)
 #   LLM_GGUF     GGUF file to serve (default: temp Qwen, else models\llm\*.gguf)
-#   LLM_ALIAS    model alias to serve (default: qwen2.5-0.5b-instruct)
+#   LLM_ALIAS    model alias to serve (derived from the GGUF filename; default qwen2.5-1.5b-instruct)
 param(
     [switch]$Stop,
     [switch]$NoBrowser
@@ -66,14 +66,32 @@ if (-not $Llama -or -not (Test-Path $Llama)) {
 }
 $Gguf = $env:LLM_GGUF
 if (-not $Gguf -or -not (Test-Path $Gguf)) {
-    $knownGguf = 'C:\Users\User\AppData\Local\Temp\opencode\models\qwen\qwen2.5-0.5b-instruct-q4_k_m.gguf'
-    if (Test-Path $knownGguf) { $Gguf = $knownGguf }
-    else {
+    $candidates = @(
+        (Join-Path $Root 'models\llm\qwen2.5-1.5b-instruct-q4_k_m.gguf'),
+        'C:\Users\User\AppData\Local\Temp\opencode\models\qwen15\qwen2.5-1.5b-instruct-q4_k_m.gguf',
+        'C:\Users\User\AppData\Local\Temp\opencode\models\qwen\qwen2.5-0.5b-instruct-q4_k_m.gguf'
+    )
+    foreach ($cand in $candidates) {
+        if (Test-Path $cand) { $Gguf = $cand; break }
+    }
+    if (-not $Gguf) {
         $local = Get-ChildItem (Join-Path $Root 'models\llm\*.gguf') -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($local) { $Gguf = $local.FullName }
     }
 }
-$Alias = if ($env:LLM_ALIAS) { $env:LLM_ALIAS } else { 'qwen2.5-0.5b-instruct' }
+$Alias = $env:LLM_ALIAS
+if (-not $Alias) {
+    $Alias = 'qwen2.5-1.5b-instruct'
+    if ($Gguf) {
+        $fn = [System.IO.Path]::GetFileName($Gguf).ToLowerInvariant()
+        if ($fn -match '1\.5b') { $Alias = 'qwen2.5-1.5b-instruct' }
+        elseif ($fn -match '0\.6b') { $Alias = 'qwen3-0.6b' }
+        elseif ($fn -match 'gemma-4') { $Alias = 'gemma-4-e2b-it' }
+        elseif ($fn -match 'gemma-3-1b') { $Alias = 'gemma-3-1b-it' }
+        elseif ($fn -match 'gemma-3-270') { $Alias = 'gemma-3-270m-it' }
+        elseif ($fn -match '0\.5b') { $Alias = 'qwen2.5-0.5b-instruct' }
+    }
+}
 
 if ($Llama -and $Gguf) {
     Write-Host "Starting llama.cpp: $Gguf (alias $Alias) on 8080"

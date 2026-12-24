@@ -63,7 +63,7 @@ async def main() -> None:
     llm = OpenAILLMService(
         api_key=os.getenv("LLM_API_KEY", "local"),
         base_url=os.getenv("LLM_BASE_URL", "http://localhost:8080/v1"),
-        model=os.getenv("LLM_MODEL", "qwen2.5-0.5b-instruct"),
+        model=os.getenv("LLM_MODEL", "qwen2.5-1.5b-instruct"),
     )
 
     tts = KuihTTSService(

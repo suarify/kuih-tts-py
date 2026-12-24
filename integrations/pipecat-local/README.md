@@ -159,16 +159,21 @@ Tester endpoints: `GET /api/options`, `POST /api/transcribe`
 `pitch`, `volume`). The tester server is for local testing only; the
 Docker OpenAI server in `../docker/` is the deployment surface.
 
-## Other small LLM presets (under 500 MB)
+## Small LLM presets (up to about 1 GB)
 
 The tester dropdown presets set the provider and model fields for
 llama.cpp. Serve the matching GGUF with `--alias` set to the preset
 model name. File sizes are the published GGUF sizes checked Dec 2026.
+The default switched from Qwen2.5-0.5B to Qwen2.5-1.5B because the
+0.5B model was too weak at following the Manglish style prompt.
 
 | Preset model name | Source repo | File | Size |
 | --- | --- | --- | --- |
+| `qwen2.5-1.5b-instruct` (default preset) | `Qwen/Qwen2.5-1.5B-Instruct-GGUF` | `qwen2.5-1.5b-instruct-q4_k_m.gguf` | 1,117,320,736 bytes (~1.12 GB; `q3_k_m` is 924,455,968 bytes if you need strictly under 1 GB) |
+| `gemma-3-1b-it` | `ggml-org/gemma-3-1b-it-GGUF` | `gemma-3-1b-it-Q4_K_M.gguf` | 806,058,240 bytes |
+| `qwen3-0.6b` | `Qwen/Qwen3-0.6B-GGUF` | `Qwen3-0.6B-Q8_0.gguf` | 639,446,688 bytes |
 | `lfm2.5-350m` | `LiquidAI/LFM2.5-350M-GGUF` | `LFM2.5-350M-Q4_K_M.gguf` | under 500 MB |
-| `qwen2.5-0.5b-instruct` (default preset) | `Qwen/Qwen2.5-0.5B-Instruct-GGUF` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | 491 MB |
+| `qwen2.5-0.5b-instruct` | `Qwen/Qwen2.5-0.5B-Instruct-GGUF` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | 491 MB |
 | `smollm2-360m-instruct` | `HuggingFaceTB/SmolLM2-360M-Instruct-GGUF` | `smollm2-360m-instruct-q8_0.gguf` | under 500 MB |
 | `gemma-3-270m-it` | `ggml-org/gemma-3-270m-it-GGUF` | `gemma-3-270m-it-Q8_0.gguf` | 292 MB |
 
@@ -179,8 +184,9 @@ hf download ggml-org/gemma-3-270m-it-GGUF gemma-3-270m-it-Q8_0.gguf --local-dir 
 llama-server -m models/llm/gemma-3-270m-it-Q8_0.gguf --port 8080 --alias gemma-3-270m-it
 ```
 
-Qwen3-0.6B was considered and left out: its only published GGUF in the
-official repo is Q8_0 at 639 MB, over the 500 MB budget. The default
+Qwen3-0.6B is included again now that the budget is about 1 GB: its
+only published GGUF in the official repo is Q8_0 at 639,446,688 bytes.
+The default
 system prompt in the tester, the tester server fallback, and
 `pipecat_app.py` asks the model to always answer in natural Manglish:
 English and Bahasa Melayu mixed in every reply, a little Mandarin now
@@ -195,8 +201,8 @@ containerized. From this folder:
 
 ```bash
 mkdir -p models/llm
-curl -L "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf" \
-  -o models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf
+curl -L "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf" \
+  -o models/llm/qwen2.5-1.5b-instruct-q4_k_m.gguf
 docker compose up -d --build
 ```
 
@@ -206,7 +212,7 @@ services are:
 | Service | Image | Role |
 | --- | --- | --- |
 | `bot` | built from `Dockerfile.bot` | Tester server plus frontend on port 8001; Scicom STT and Kuih TTS run inside it |
-| `llm` | `ghcr.io/ggml-org/llama.cpp:server` | Qwen2.5-0.5B GGUF on port 8080, mounted read-only from `./models/llm` |
+| `llm` | `ghcr.io/ggml-org/llama.cpp:server` | Qwen2.5-1.5B GGUF (default) on port 8080, mounted read-only from `./models/llm` |
 
 The bot image pre-downloads the Scicom transducer weights at build
 time (see `download_models.py` in the build). Kuih models download on
@@ -229,7 +235,11 @@ LLM_MODEL_FILE=gemma-4-e2b-it-Q4_K_M.gguf LLM_ALIAS=gemma-4-e2b-it \
   docker compose up -d --build
 ```
 
-With no variables set, Compose serves the Qwen2.5-0.5B default above.
+With no variables set, Compose serves the Qwen2.5-1.5B default above
+(1,117,320,736 bytes; use the `qwen2.5-1.5b-instruct-q3_k_m.gguf`
+Q3_K_M file at 924,455,968 bytes with
+`LLM_MODEL_FILE=qwen2.5-1.5b-instruct-q3_k_m.gguf` if you need strictly
+under 1 GB).
 
 Verify the stack from the host:
 
@@ -237,7 +247,7 @@ Verify the stack from the host:
 curl http://localhost:8001/health
 curl http://localhost:8001/api/options
 curl -X POST http://localhost:8001/api/chat-stream -H 'Content-Type: application/json' \
-  -d '{"text":"Where is the best chicken rice in KL?","provider":"custom","model":"qwen2.5-0.5b-instruct","base_url":"http://llm:8080/v1"}'
+  -d '{"text":"Where is the best chicken rice in KL?","provider":"custom","model":"qwen2.5-1.5b-instruct","base_url":"http://llm:8080/v1"}'
 docker compose down        # add -v to also delete the model cache volume
 ```
 
