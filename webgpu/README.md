@@ -7,7 +7,7 @@ beyond a static file server. Everything runs on your machine:
 | Stage | Implementation |
 | --- | --- |
 | LLM (conversational) | [WebLLM](https://github.com/mlc-ai/web-llm) on WebGPU. Default **Qwen3-1.7B q4f32/q4f16** (multilingual, ~2.0–2.6 GB VRAM; variant auto-picked from shader-f16 support); selectable alternatives: Gemma 4 E2B (smartest, ~3.4 GB VRAM, needs a shader-f16 GPU for q4f16 and its Xet-backed shards can fail Cache.add on some networks), Gemma 3 1B, Qwen2.5-0.5B. |
-| ASR | Whisper-small ONNX via Transformers.js (`onnx-community/whisper-small`, fp32 on WebGPU — q8 WebGPU sessions proved unreliable on some drivers — with q8 WASM fallback), language forced to Malay. Whisper-base is selectable for speed; on Malay/English code-switch test sentences small was dramatically better (e.g. “client”/“report” correct), though “pukul” still garbled on the test voice. |
+| ASR | **Scicom Transducer** (default) and **Scicom CTC** — the same INT8 sherpa-onnx graphs as the server tester, run via onnxruntime-web with a hand-rolled kaldi fbank frontend (povey window, pre-emphasis, 80 mel, snip_edges) and greedy RNN-T/CTC decoding, validated to match the server's sherpa output on identical audio (including “pukul 3” correctly). Whisper-small/base (Transformers.js, Malay-forced) remain selectable fallbacks; small was dramatically better than base on code-switch tests but still garbled some words base-style. |
 | TTS | Kuih 1MB Fast voices via `@suarify/kuih-tts` (onnxruntime-web, WebGPU provider with WASM fallback). |
 | Live loop | Continuous mic capture in the page: 500 ms pre-roll, VAD start hysteresis, 750 ms endpoint, talk-over-the-bot interruption (loud sustained speech stops playback + generation). |
 
@@ -48,14 +48,14 @@ text box under the live card tests LLM→TTS without a microphone.
   with thinking on in our tests — so leave it off for fast voice replies.
   The server tester likewise sends `chat_template_kwargs:
   {"enable_thinking": false}` to llama.cpp.
-- **ASR accuracy:** Whisper (even small) is a compromise for a
-  pure-browser build: Scicom's Malay-specialized sherpa-onnx models have
-  no usable browser WASM build with swappable model files (upstream
-  WASM demos bake in a specific model), and Mesolitica's Malay Whisper
-  checkpoints are PyTorch-only (no ONNX export). If Malay accuracy
-  matters more, use the server tester in
-  `integrations/pipecat-local/` (Scicom sherpa-onnx there, which was
-  word-perfect on the same clean test sentences).
+- **ASR accuracy:** Scicom transducer/CTC run in-browser via
+  onnxruntime-web (hand-rolled kaldi fbank + greedy decoding, matched
+  against the server's sherpa-onnx output in Python prototyping before
+  porting). Upstream sherpa-onnx WASM builds bake in a specific demo
+  model and cannot load these files, which is why the frontend and
+  decoder are implemented in this page. Whisper options remain for
+  comparison/fallback; Mesolitica's Malay Whisper checkpoints are
+  PyTorch-only (no ONNX export).
 - **No interim transcripts:** Whisper here runs per finished segment;
   the live interim display from the server tester is not included.
 - **Interruption** uses a simpler loud-sustained (700 ms) gate instead

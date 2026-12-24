@@ -98,9 +98,11 @@
   </div>
   <div class="row">
     <div>
-      <label for="asrModel">ASR (Whisper ONNX, Malay-forced)</label>
+      <label for="asrModel">ASR</label>
       <select id="asrModel">
-        <option value="onnx-community/whisper-small" selected>Whisper-small — best Malay/code-switch, ~1 GB download</option>
+        <option value="scicom-transducer" selected>Scicom Transducer — best Malay/code-switch, ~50 MB</option>
+        <option value="scicom-ctc">Scicom CTC — alternate Malaysian engine, ~42 MB</option>
+        <option value="onnx-community/whisper-small">Whisper-small — multilingual fallback, ~1 GB</option>
         <option value="onnx-community/whisper-base">Whisper-base — faster, weaker Malay</option>
       </select>
     </div>
@@ -274,15 +276,21 @@ async function loadAllModels() {
     }
 
     const asrModel = $('asrModel').value;
-    setLoad(0.62, 'Loading ASR (' + asrModel + ' ONNX, WebGPU with WASM fallback)…');
-    const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/+esm');
-    try {
-      asrPipe = await tf.pipeline('automatic-speech-recognition', asrModel, { device: 'webgpu', dtype: 'fp32' });
-      log('ASR ready (WebGPU).');
-    } catch (e) {
-      log('ASR WebGPU failed (' + e.message + '), retrying on WASM…');
-      asrPipe = await tf.pipeline('automatic-speech-recognition', asrModel, { device: 'wasm', dtype: 'q8' });
-      log('ASR ready (WASM).');
+    if (asrModel === 'scicom-transducer' || asrModel === 'scicom-ctc') {
+      setLoad(0.62, 'Loading ASR (Scicom ' + (asrModel === 'scicom-ctc' ? 'CTC' : 'Transducer') + ' ONNX via onnxruntime-web)…');
+      scicom = await loadScicom(asrModel === 'scicom-ctc' ? 'ctc' : 'transducer');
+      log('ASR ready (Scicom ' + scicom.kind + ').');
+    } else {
+      setLoad(0.62, 'Loading ASR (' + asrModel + ' ONNX, WebGPU with WASM fallback)…');
+      const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/+esm');
+      try {
+        asrPipe = await tf.pipeline('automatic-speech-recognition', asrModel, { device: 'webgpu', dtype: 'fp32' });
+        log('ASR ready (WebGPU).');
+      } catch (e) {
+        log('ASR WebGPU failed (' + e.message + '), retrying on WASM…');
+        asrPipe = await tf.pipeline('automatic-speech-recognition', asrModel, { device: 'wasm', dtype: 'q8' });
+        log('ASR ready (WASM).');
+      }
     }
 
     setLoad(0.85, 'Loading Kuih voice ' + $('voice').value + ' (1MB Fast)…');
@@ -511,7 +519,206 @@ function resample16k(samples, fromRate) {
   }
   return out;
 }
+// --- Scicom ASR in-browser: kaldi fbank + greedy RNN-T / CTC on onnxruntime-web ---
+// Same INT8 transducer/CTC graphs as the server tester; the fbank frontend
+// (povey window, pre-emphasis, 80 mel, snip_edges) and greedy decoding were
+// validated against the server's sherpa-onnx output on identical audio.
+let scicom = null;
+async function loadOrtGlobal() {
+  if (window.ort) return window.ort;
+  await new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js';
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Failed to load onnxruntime-web'));
+    document.head.appendChild(s);
+  });
+  return window.ort;
+}
+async function fetchCachedBytes(url) {
+  try {
+    const c = await caches.open('scicom-asr-v1');
+    const hit = await c.match(url);
+    if (hit) return new Uint8Array(await hit.arrayBuffer());
+  } catch (e) {}
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('fetch ' + url + ' HTTP ' + r.status);
+  const buf = await r.arrayBuffer();
+  try {
+    const c = await caches.open('scicom-asr-v1');
+    await c.put(url, new Response(buf.slice(0)));
+  } catch (e) {}
+  return new Uint8Array(buf);
+}
+async function createOrtSession(bytes) {
+  const ort = await loadOrtGlobal();
+  if (ort.env?.wasm) {
+    ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+    if (typeof self !== 'undefined' && !self.crossOriginIsolated) ort.env.wasm.numThreads = 1;
+  }
+  let lastErr = null;
+  for (const p of ['webgpu', 'wasm']) {
+    try { return await ort.InferenceSession.create(bytes, { executionProviders: [p] }); }
+    catch (e) { lastErr = e; log('ORT provider ' + p + ' failed (' + e.message + '), trying next'); }
+  }
+  throw lastErr;
+}
+function parseTokens(text) {
+  const pieces = [];
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    const cut = line.lastIndexOf(' ');
+    if (cut > 0) pieces[parseInt(line.slice(cut + 1), 10)] = line.slice(0, cut);
+    else pieces.push(line);
+  }
+  return pieces;
+}
+async function loadScicom(kind) {
+  const baseT = 'https://huggingface.co/Scicom-intl/Tiny-Malaysian-STT-Transducer/resolve/main/';
+  const baseC = 'https://huggingface.co/Scicom-intl/Tiny-Malaysian-STT-CTC/resolve/main/';
+  if (kind === 'ctc') {
+    const [modelBytes, tokBytes] = await Promise.all([fetchCachedBytes(baseC + 'model.int8.onnx'), fetchCachedBytes(baseC + 'tokens.txt')]);
+    return { kind, model: await createOrtSession(modelBytes), tokens: parseTokens(new TextDecoder().decode(tokBytes)) };
+  }
+  const [encB, decB, joiB, tokB] = await Promise.all([
+    fetchCachedBytes(baseT + 'encoder.int8.onnx'), fetchCachedBytes(baseT + 'decoder.int8.onnx'),
+    fetchCachedBytes(baseT + 'joiner.int8.onnx'), fetchCachedBytes(baseT + 'tokens.txt'),
+  ]);
+  return {
+    kind,
+    enc: await createOrtSession(encB), dec: await createOrtSession(decB), joi: await createOrtSession(joiB),
+    tokens: parseTokens(new TextDecoder().decode(tokB)),
+  };
+}
+let melFilterbank = null;
+function getMelFilterbank() {
+  if (melFilterbank) return melFilterbank;
+  const SR = 16000, NFFT = 512, NMEL = 80;
+  const hz2mel = (f) => 1127 * Math.log(1 + f / 700);
+  const mel2hz = (m) => 700 * (Math.exp(m / 1127) - 1);
+  const lo = hz2mel(20), hi = hz2mel(SR / 2);
+  const pts = [];
+  for (let i = 0; i < NMEL + 2; i++) pts.push(mel2hz(lo + (hi - lo) * i / (NMEL + 1)));
+  const fb = new Float32Array(NMEL * (NFFT / 2 + 1));
+  for (let m = 0; m < NMEL; m++) {
+    const l = pts[m], c = pts[m + 1], r = pts[m + 2];
+    for (let k = 0; k <= NFFT / 2; k++) {
+      const f = k * SR / NFFT;
+      const left = (f - l) / Math.max(c - l, 1e-9);
+      const right = (r - f) / Math.max(r - c, 1e-9);
+      fb[m * (NFFT / 2 + 1) + k] = Math.max(0, Math.min(left, right)) * (2 / (r - l));
+    }
+  }
+  melFilterbank = fb;
+  return fb;
+}
+function kaldiFbank(samples) {
+  const WIN = 400, SHIFT = 160, NFFT = 512, NMEL = 80, NBIN = NFFT / 2 + 1;
+  const x = Float64Array.from(samples);
+  for (let i = x.length - 1; i > 0; i--) x[i] -= 0.97 * x[i - 1];
+  if (x.length) x[0] *= 0.03;
+  const nFrames = x.length < WIN ? 1 : 1 + Math.floor((x.length - WIN) / SHIFT);
+  const win = new Float64Array(WIN);
+  for (let n = 0; n < WIN; n++) win[n] = Math.pow(0.5 - 0.5 * Math.cos(2 * Math.PI * n / (WIN - 1)), 0.85);
+  const fb = getMelFilterbank();
+  const feats = new Float32Array(nFrames * NMEL);
+  const re = new Float64Array(NFFT), im = new Float64Array(NFFT);
+  for (let t = 0; t < nFrames; t++) {
+    re.fill(0); im.fill(0);
+    const off = t * SHIFT;
+    for (let n = 0; n < WIN; n++) re[n] = (x[off + n] || 0) * win[n];
+    for (let i = 1, j = 0; i < NFFT; i++) {
+      let bit = NFFT >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) { const tr = re[i]; re[i] = re[j]; re[j] = tr; const ti = im[i]; im[i] = im[j]; im[j] = ti; }
+    }
+    for (let len = 2; len <= NFFT; len <<= 1) {
+      const ang = -2 * Math.PI / len;
+      const wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < NFFT; i += len) {
+        let cwr = 1, cwi = 0;
+        for (let j = 0; j < len / 2; j++) {
+          const ur = re[i + j], ui = im[i + j];
+          const vr = re[i + j + len / 2] * cwr - im[i + j + len / 2] * cwi;
+          const vi = re[i + j + len / 2] * cwi + im[i + j + len / 2] * cwr;
+          re[i + j] = ur + vr; im[i + j] = ui + vi;
+          re[i + j + len / 2] = ur - vr; im[i + j + len / 2] = ui - vi;
+          const nwr = cwr * wr - cwi * wi; cwi = cwr * wi + cwi * wr; cwr = nwr;
+        }
+      }
+    }
+    for (let m = 0; m < NMEL; m++) {
+      let e = 0;
+      const base = m * NBIN;
+      for (let k = 0; k < NBIN; k++) e += fb[base + k] * (re[k] * re[k] + im[k] * im[k]) / NFFT;
+      feats[t * NMEL + m] = Math.log(e + 1e-10);
+    }
+  }
+  return { feats, frames: nFrames };
+}
+function prepScicom(samples) {
+  let peak = 0;
+  for (const v of samples) peak = Math.max(peak, Math.abs(v));
+  const scale = peak > 0 && peak < 0.9 ? 0.9 / peak : 1;
+  const pad = Math.round(0.2 * 16000);
+  const out = new Float32Array(samples.length + 2 * pad);
+  const scaled = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i++) scaled[i] = samples[i] * scale;
+  out.set(scaled, pad);
+  return out;
+}
+function decodePieces(ids, tokens) {
+  let s = '';
+  for (const id of ids) s += tokens[id] || '';
+  return s.replaceAll('▁', ' ').trim();
+}
+async function transcribeScicom(samples48k, rate) {
+  const ort = await loadOrtGlobal();
+  const s16 = prepScicom(resample16k(samples48k, rate));
+  const { feats, frames } = kaldiFbank(s16);
+  const x = new ort.Tensor('float32', feats, [1, frames, 80]);
+  const xLens = new ort.Tensor('int64', new BigInt64Array([BigInt(frames)]), [1]);
+  if (scicom.kind === 'ctc') {
+    const out = await scicom.model.run({ x, x_lens: xLens });
+    const lp = out.log_probs || out[Object.keys(out)[0]];
+    const lens = out.log_probs_len || out[Object.keys(out)[1]];
+    const logp = lp.data;
+    const len = Number(lens.data[0]);
+    const V = 6877, ids = [];
+    let prev = -1;
+    for (let t = 0; t < len; t++) {
+      let best = 0, bestV = -Infinity;
+      const base = t * V;
+      for (let v = 0; v < V; v++) { const val = logp[base + v]; if (val > bestV) { bestV = val; best = v; } }
+      if (best !== prev && best !== 0) ids.push(best);
+      prev = best;
+    }
+    return decodePieces(ids, scicom.tokens);
+  }
+  const encOut = await scicom.enc.run({ x, x_lens: xLens });
+  const encData = encOut.encoder_out.data;
+  const T = Number(encOut.encoder_out_lens.data[0]);
+  let y = [0, 0];
+  const ids = [];
+  for (let t = 0; t < T; t++) {
+    for (let emit = 0; emit < 10; emit++) {
+      const decOut = await scicom.dec.run({ y: new ort.Tensor('int64', new BigInt64Array([BigInt(y[0]), BigInt(y[1])]), [1, 2]) });
+      const encFrame = new ort.Tensor('float32', Float32Array.from(encData.subarray(t * 512, (t + 1) * 512)), [1, 512]);
+      const joiOut = await scicom.joi.run({ encoder_out: encFrame, decoder_out: decOut.decoder_out });
+      const logits = joiOut.logit.data;
+      let best = 0, bestV = -Infinity;
+      for (let v = 0; v < logits.length; v++) { if (logits[v] > bestV) { bestV = logits[v]; best = v; } }
+      if (best === 0) break;
+      ids.push(best);
+      y = [y[1], best];
+    }
+  }
+  return decodePieces(ids, scicom.tokens);
+}
+
 async function transcribeSamples(samples48k, rate) {
+  if (scicom) return transcribeScicom(samples48k, rate);
   const audio16 = resample16k(samples48k, rate);
   const peak = Math.max(...audio16.map(Math.abs), 0);
   const norm = peak > 0 && peak < 0.9 ? audio16.map((v) => v * (0.9 / peak)) : audio16;
@@ -720,7 +927,7 @@ $('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else 
 window.__webgpuTest = {
   transcribeSamples,
   ask: (text) => askAndSpeak(text, bubble('bot', '')),
-  getState: () => ({ modelsReady, speaking, liveActive, llm: llmEngine ? 'loaded' : null, asr: asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
+  getState: () => ({ modelsReady, speaking, liveActive, llm: llmEngine ? 'loaded' : null, asr: scicom ? 'scicom-' + scicom.kind : asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
 };
 </script>
 </body>
