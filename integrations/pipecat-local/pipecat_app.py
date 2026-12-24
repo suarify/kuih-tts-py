@@ -24,13 +24,25 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # integrations/ for pipecat_tts
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineTask, PipelineTaskParams
 from pipecat.processors.aggregators.llm_context import LLMContext
-from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair
+from pipecat.processors.aggregators.llm_response_universal import (
+    LLMContextAggregatorPair,
+    LLMUserAggregatorParams,
+)
 from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.transports.local.audio import LocalAudioTransport, LocalAudioTransportParams
+from pipecat.turns.user_start.min_words_user_turn_start_strategy import (
+    MinWordsUserTurnStartStrategy,
+)
+from pipecat.turns.user_stop.speech_timeout_user_turn_stop_strategy import (
+    SpeechTimeoutUserTurnStopStrategy,
+)
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
 from pipecat_tts import KuihTTSService
 from scicom_stt import ScicomTransducerSTTService
@@ -74,7 +86,24 @@ async def main() -> None:
             }
         ]
     )
-    aggregators = LLMContextAggregatorPair(context)
+    # Pipecat turn-taking, mirrored in the browser tester (frontend/index.html):
+    # explicit Silero VADParams (confidence 0.7, start 0.2s, stop 0.65s) instead
+    # of transport defaults, MinWords turn-start (a turn needs 2+ interim words
+    # while the bot is speaking, so fillers/backchannels like "uhm"/"mhm" do not
+    # interrupt it, but real speech does), and a 0.65s speech-timeout stop.
+    aggregators = LLMContextAggregatorPair(
+        context,
+        user_params=LLMUserAggregatorParams(
+            user_turn_strategies=UserTurnStrategies(
+                start=[MinWordsUserTurnStartStrategy(min_words=2, use_interim=True)],
+                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.65)],
+            ),
+            vad_analyzer=SileroVADAnalyzer(
+                sample_rate=16000,
+                params=VADParams(confidence=0.7, start_secs=0.2, stop_secs=0.65, min_volume=0.6),
+            ),
+        ),
+    )
 
     pipeline = Pipeline(
         [
