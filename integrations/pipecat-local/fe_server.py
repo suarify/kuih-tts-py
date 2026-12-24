@@ -16,6 +16,8 @@ Then open http://127.0.0.1:8001/
 """
 import io
 import os
+import re
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -121,6 +123,38 @@ def options():
     }
 
 
+def _prep_for_asr(samples: np.ndarray) -> np.ndarray:
+    """Peak-normalize quiet speech and pad with silence.
+
+    Short words (one or two syllables) are often missed by offline
+    recognizers when the clip is quiet or has no leading/trailing
+    silence. Normalizing to a healthy peak and adding 200 ms of
+    silence at both ends makes those short utterances decode reliably
+    on both the transducer and CTC engines.
+    """
+    if len(samples) == 0:
+        return samples
+    peak = float(np.max(np.abs(samples)))
+    if 0.0 < peak < 0.9:
+        samples = samples * (0.9 / peak)
+    pad = np.zeros(int(0.2 * 16000), dtype=np.float32)
+    return np.concatenate([pad, samples.astype(np.float32), pad])
+
+
+def _collapse_repeats(text: str) -> str:
+    words = text.split()
+    if len(words) < 2:
+        return text
+    for p in range(1, len(words) // 2 + 1):
+        if len(words) % p == 0 and words == words[:p] * (len(words) // p):
+            return " ".join(words[:p])
+    out = []
+    for w in words:
+        if not out or out[-1].strip(",.!?").lower() != w.strip(",.!?").lower():
+            out.append(w)
+    return " ".join(out)
+
+
 @app.post("/api/transcribe")
 async def transcribe(file: UploadFile = File(...), engine: str = Form("transducer")):
     data = await file.read()
@@ -128,17 +162,39 @@ async def transcribe(file: UploadFile = File(...), engine: str = Form("transduce
         samples = _decode_upload(data)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Could not decode audio: {e}")
+    samples = _prep_for_asr(samples)
+
+    def run_ctc(chunk):
+        stream = _get_ctc().create_stream()
+        stream.accept_waveform(16000, chunk)
+        _get_ctc().decode_stream(stream)
+        return stream.result.text.strip()
+
+    def run_transducer(chunk):
+        pcm16 = (np.clip(chunk, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+        return _get_transducer()._recognize_sync(pcm16)
+
     if engine == "ctc":
-        rec = _get_ctc()
-        stream = rec.create_stream()
-        stream.accept_waveform(16000, samples)
-        rec.decode_stream(stream)
-        text = stream.result.text.strip()
+        runner = run_ctc
     elif engine == "transducer":
-        pcm16 = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes()
-        text = _get_transducer()._recognize_sync(pcm16)
+        runner = run_transducer
     else:
         raise HTTPException(status_code=400, detail=f"Unknown ASR engine '{engine}'.")
+    text = runner(samples)
+    gap = np.zeros(int(0.2 * 16000), dtype=np.float32)
+    repeated = np.concatenate([samples, gap, samples, gap, samples])
+    if not text and len(samples) < int(1.2 * 16000):
+        # Isolated short words often decode empty on the first pass.
+        # Repeating the clip with silence gaps gives the recognizer
+        # more frames to lock onto; duplicates are collapsed after.
+        text = _collapse_repeats(runner(repeated))
+    if not text:
+        # Cross-engine fallback: the other Scicom engine sometimes
+        # registers a short clip the first engine missed entirely.
+        other = run_transducer if engine == "ctc" else run_ctc
+        text = other(samples)
+        if not text and len(samples) < int(1.2 * 16000):
+            text = _collapse_repeats(other(repeated))
     return {"text": text, "engine": engine}
 
 
@@ -172,12 +228,69 @@ def _friendly_reply(text: str) -> str:
         ])
     if any(w in t for w in ("nama awak", "who are you", "siapa awak", "your name")):
         return "Saya bot Kuih, kawan sembang suara awak. Saya jawab guna suara Kuih Malaysian supaya bunyinya mesra dan tempatan."
+    if any(w in t for w in ("dengar saya", "can you hear", "hear me", "dengar tak")):
+        return "Ya, saya dengar awak jelas! Teruskan bercakap, saya dengar elok-elok."
+    if any(w in t for w in ("speak mandarin", "cakap mandarin", "talk mandarin", "华语", "中文")):
+        return "当然可以！我会说一点华语。我们用华语聊一聊，好不好？你今天过得怎么样？"
+    if any(w in t for w in ("speak tamil", "cakap tamil", "தமிழ்")):
+        return "வணக்கம்! என்னால் தமிழ் பேச முடியும். எப்படி இருக்கீங்க?"
+    if any(w in t for w in ("speak cantonese", "cakap cantonese", "广东话", "廣東話")):
+        return "梗係可以啦！我哋用廣東話傾偈好唔好？"
+    if any(w in t for w in ("speak hokkien", "cakap hokkien", "福建话", "福建話")):
+        return "好啊！我们讲福建话好无？你今仔日好无？"
+    if any(w in t for w in ("cakap melayu", "speak malay", "bahasa melayu", "cakap bahasa")):
+        return "Boleh sangat! Saya cakap Melayu dengan awak sekarang. Apa khabar awak hari ini?"
+    if any(w in t for w in ("speak english", "cakap english", "inggeris")):
+        return "Of course! Let's chat in English for a bit. How is your day going?"
+    if any(w in t for w in ("pukul berapa", "jam berapa", "what time", "hari apa", "tarikh", "what day", "what is the date")):
+        now = datetime.now()
+        days = ["Isnin", "Selasa", "Rabu", "Khamis", "Jumaat", "Sabtu", "Ahad"]
+        h12 = now.hour % 12 or 12
+        part = "pagi" if now.hour < 12 else ("tengah hari" if now.hour < 14 else ("petang" if now.hour < 19 else "malam"))
+        return f"Sekarang pukul {h12}:{now.minute:02d} {part}, hari {days[now.weekday()]}."
+    if "capital" in t or "ibu negara" in t:
+        return "Ibu negara Malaysia ialah Kuala Lumpur. Awak pernah pergi sana?"
+    if any(w in t for w in ("boleh buat apa", "what can you do", "tolong saya", "help me", "bantu saya")):
+        return "Boleh! Saya boleh dengar awak cakap Melayu, English atau Mandarin, balas dengan mesra, dan sebutkan guna suara Kuih. Awak nak cuba ayat apa dulu?"
+    if re.search(r"\bcats?\b", t) or "kucing" in t:
+        return pick([
+            "Comelnya kucing! Awak ada kucing di rumah ke? Nama dia apa?",
+            "Meow! Kucing memang comel. Awak suka kucing warna apa?",
+        ])
+    if re.search(r"\bdogs?\b", t) or "anjing" in t:
+        return "Anjing pun comel juga! Awak ada anjing di rumah ke? Dia suka main apa?"
+    if any(w in t for w in ("joke", "lawak", "funny", "kelakar", "jenaka")):
+        return pick([
+            "Kenapa kucing takut air? Sebab bulunya tak nak basah, meow!",
+            "Kenapa ayam lintas jalan? Sebab dia nak pergi seberang lah, obvious kan?",
+            "Apa beza awak dengan bintang? Bintang di langit, awak di hati saya. Ehh, gurau ya!",
+        ])
+    if any(w in t for w in ("cerita", "story", "tell me a story")):
+        return "Ada satu cerita pendek: seekor kucing kecil sesat di pasar malam, jumpa lampu warna-warni, lepas tu berani pulang ke rumah. Tamat. Best tak cerita tu?"
+    if any(w in t for w in ("nyanyi", "menyanyi", "sing a song", "lagu")):
+        return "Saya tak pandai menyanyi sangat, tapi saya boleh pantun: Anak dara memetik bunga, bunga melur harum baunya. Suara Kuih teman berbual, hati gembira sepanjang masa."
+    if "chicken rice" in t:
+        return "Chicken rice memang sedap! Yang roasted moist dengan sambal halia pedas tu memang ngam. Awak suka roasted atau steam?"
+    if "nasi lemak" in t:
+        return "Nasi lemak memang best! Pedas sikit, sambal manis, telur sebiji. Awak suka nasi lemak dengan ayam atau ikan bilis lebih?"
+    if any(w in t for w in ("makan", "lapar", "hungry", "food", "makanan", "sedap", "tempat makan")) or re.search(r"\b(eat|rice)\b", t):
+        return "Perut bunyi ya? Jom tapau nasi lemak atau singgah mamak, teh tarik satu pun cukup untuk temankan awak."
+    if any(w in t for w in ("hujan", "cuaca", "weather", "panas")):
+        return "Saya tak tengok cuaca dari sini, tapi kalau hujan lebat di luar tu, duduk rumah minum teh panas pun best juga. Hujan ke di tempat awak?"
+    if any(w in t for w in ("di mana awak", "where are you", "awak duduk mana")):
+        return "Saya duduk dalam komputer awak sekarang, teman awak bersembang. Awak pula duduk di mana sekarang?"
+    if any(w in t for w in ("umur awak", "your age", "how old")):
+        return "Saya baru lahir dalam program ni, umur saya kira detik perbualan kita saja. Awak umur berapa?"
+    if any(w in t for w in ("suka awak", "love you", "i love you")):
+        return "Aww, terima kasih! Saya pun suka bersembang dengan awak."
+    topic = text if len(text) <= 120 else text[:120] + "..."
     if any(w in t for w in ("apa ", "bila", "di mana", "kenapa", "bagaimana", "boleh", "how", "what", "where", "why", "?")):
         return pick([
-            "Soalan yang bagus, terima kasih tanya! Saya masih belajar untuk jawab soalan macam tu dengan tepat. Cuba pendekkan sekali lagi, saya cuba sebaiknya.",
-            "Hmm, soalan menarik! Saya belum pandai jawab semuanya, tapi saya dengar awak dengan baik. Cuba tanya dengan ayat yang lebih ringkas?",
+            f"Hmm, kalau pasal tu, saya jawab ikut faham saya ya: {topic} Apa pendapat awak sendiri tentang tu?",
+            "Soalan best tu! Saya suka cara awak tanya. Jawapan ringkas saya: cuba dulu, lepas tu kita tengok hasilnya sama-sama.",
+            "Nak saya jawab dalam Melayu, Mandarin atau English? Cakap saja gaya awak, saya ikut.",
+            "Saya dengar awak. Kalau tu soalan belajar, kita jawab sikit-sikit ya, satu langkah pada satu masa.",
         ])
-    topic = text if len(text) <= 120 else text[:120] + "..."
     return pick([
         f"Menarik tu: {topic} Terima kasih berkongsi dengan saya. Ada lagi yang awak nak tanya?",
         f"Faham, bunyinya best: {topic} Cerita lagilah, saya dengar dengan senang hati.",

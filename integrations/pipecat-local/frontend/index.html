@@ -381,10 +381,20 @@ async function chat(text) {
   const sp = $('systemPrompt') ? $('systemPrompt').value.trim() : '';
   if (sp) payload.system_prompt = sp;
   log('LLM: asking ' + payload.provider + ' (' + payload.model + ')...');
-  const r = await fetch(base() + '/api/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
-  });
+  let r;
+  try {
+    r = await fetch(base() + '/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
+    });
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    await new Promise((res) => setTimeout(res, 1000));
+    r = await fetch(base() + '/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
+    });
+  }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error('chat HTTP ' + r.status + ': ' + (d.detail || JSON.stringify(d)));
   $('reply').value = d.reply;
@@ -500,7 +510,7 @@ async function processSegment(blob) {
     const heard = (d.text || '').trim();
     if (!heard) {
       liveNoise = Math.min(0.02, liveNoise * 1.5 + 0.002);
-      liveCooldownUntil = performance.now() + 800;
+      liveCooldownUntil = performance.now() + 1500;
       log('Live: empty transcription, listening again.');
       return;
     }
@@ -525,7 +535,10 @@ async function processSegment(blob) {
     log('Live error: ' + e.message);
   } finally {
     liveBusy = false;
-    if (liveActive) setLiveStatus('Listening... speak now');
+    if (liveActive) {
+      liveCooldownUntil = performance.now() + 1000;
+      setLiveStatus('Listening... speak now');
+    }
   }
 }
 window.__processSegmentForTest = processSegment;
@@ -560,7 +573,7 @@ function liveTick() {
   if (!liveRecording && !liveBusy) {
     liveNoise = Math.min(0.02, Math.max(0.003, liveNoise * 0.98 + rms * 0.02));
   }
-  const startThreshold = Math.max(0.012, Math.min(0.025, liveNoise * 3));
+  const startThreshold = Math.max(0.010, Math.min(0.025, liveNoise * 3));
   const stopThreshold = Math.max(0.008, Math.min(0.018, liveNoise * 2));
   if (!liveRecording) {
     if (rms > startThreshold && !liveBusy && now > liveCooldownUntil) {
@@ -571,7 +584,7 @@ function liveTick() {
         liveRecording = false;
         if (liveDiscard) {
           liveDiscard = false;
-          liveCooldownUntil = performance.now() + 800;
+          liveCooldownUntil = performance.now() + 1500;
           return;
         }
         if (liveActive) processSegment(new Blob(liveChunks));
@@ -588,13 +601,13 @@ function liveTick() {
       setLiveStatus('Hearing you... keep talking, pause when done');
     }
   } else {
-    if (rms > stopThreshold) { liveLastLoud = now; liveLoudMs += 100; }
-    if (now - liveInterimTimer > 1500 && !liveInterimBusy) {
+    if (rms > stopThreshold) { liveLastLoud = now; liveLoudMs += 50; }
+    if (now - liveInterimTimer > 800 && !liveInterimBusy) {
       liveInterimTimer = now;
       liveInterimTranscribe(liveGen);
     }
-    if (now - liveLastLoud > 650 && now - liveStartedAt > 700 && liveRecorder && liveRecorder.state === 'recording') {
-      if (liveLoudMs < 250) liveDiscard = true;
+    if (now - liveLastLoud > 650 && now - liveStartedAt > 400 && liveRecorder && liveRecorder.state === 'recording') {
+      if (liveLoudMs < 150) liveDiscard = true;
       liveRecorder.stop();
     }
   }
@@ -616,7 +629,7 @@ async function startLive() {
   liveAnalyser.fftSize = 512;
   src.connect(liveAnalyser);
   liveActive = true;
-  liveTimer = setInterval(liveTick, 100);
+  liveTimer = setInterval(liveTick, 50);
   $('liveBtn').textContent = 'Stop live conversation';
   setLiveStatus('Listening... speak now (use headphones)');
   liveBubble('bot', 'Listening. Speak now, then pause and I will reply.');
