@@ -61,7 +61,8 @@
   details.card > summary::-webkit-details-marker { display: none; }
   details.card > summary::before { content: '▸ '; color: #265c36; }
   details.card[open] > summary::before { content: '▾ '; }
-  #kuihAvatar { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; z-index: 40; filter: drop-shadow(0 4px 10px rgba(22,48,61,.25)); }
+  #kuihAvatar { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; z-index: 40; filter: drop-shadow(0 4px 10px rgba(22,48,61,.25)); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #kuihAvatar:active { cursor: grabbing; }
   .state-idle .mouth-smile, .state-idle .mouth-open { display: none; }
   .state-listening .mouth-flat, .state-listening .mouth-open { display: none; }
   .state-talking .mouth-flat, .state-talking .mouth-smile { display: none; }
@@ -71,7 +72,7 @@
   .header-row { display: flex; align-items: center; gap: .7rem; }
   .header-row h1 { margin: 0; }
   .live-top { display: flex; justify-content: space-between; align-items: center; }
-  #kuihAvatar { cursor: pointer; }
+  #kuihAvatar { cursor: grab; }
   #kuihAvatar.smile-tap .mouth-smile { display: inline; }
   #kuihAvatar.smile-tap .mouth-flat, #kuihAvatar.smile-tap .mouth-open { display: none; }
   #kuihAvatar.smile-tap .lapis-body { animation: kuihTalk .3s ease-in-out infinite alternate; }
@@ -722,15 +723,15 @@ function takeLongClause(buffer) {
 // rotates to the next variant, and a filler is only played if the first real
 // sentence is not ready within ~350 ms (ready audio cancels it instantly).
 const FILLER_VARIANTS = [
-  'Sekejap ya lah.',
-  'Okay lah, jap ya.',
-  'Boleh, dengar dulu ah.',
-  'Tunggu sekejap lah.',
-  'Baik lah, saya fikir.',
-  'Okay, saya jawab ya.',
-  'Jap ya, boleh lah.',
-  'Dengar dulu ya ah.',
-  'Sabar sekejap lah.',
+  'Wait ah.',
+  'Jap ah…',
+  'Hmm… ahh.',
+  'Ok ler.',
+  'Sekejap ah.',
+  'Okay lah.',
+  'Boleh ah.',
+  'Tunggu jap.',
+  'Hmm, jap ya.',
 ];
 let fillerCache = { key: null, blobs: [], chain: null, controller: null };
 let fillerIndex = 0;
@@ -984,7 +985,7 @@ let liveLoudMs = 0, liveCooldownUntil = 0, liveDiscard = false;
 // turns.user_start.MinWordsUserTurnStartStrategy + SpeechTimeout stop 0.6s):
 // start needs 0.2s sustained loud; interrupting the bot needs 0.35s loud AND
 // at least 2 real (non-filler) words from interim transcription.
-const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.65, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
+const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.9, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
 let liveBotSpeaking = false, liveInterruptCandidate = false, liveInterruptLoudMs = 0, liveInterruptQuietMs = 0;
 let liveInterimText = '', livePendingWav = null, livePlayerWaiter = null, liveStartCandMs = 0;
 const FILLER_WORDS = new Set(['uh', 'uhm', 'um', 'umm', 'hmm', 'hm', 'ah', 'eh', 'er', 'err', 'mhm', 'mm', 'uh-huh', 'yeah', 'yep', 'yup', 'haha']);
@@ -1072,9 +1073,10 @@ async function processSegmentWav(wav) {
       return;
     }
     const heard = stripFillers(heardRaw) || heardRaw;
-    liveBubble('user', heard);
-    $('transcript').value = heard;
-    log('Live STT (' + d.engine + '): ' + heard);
+    liveBubble('user', heardRaw);
+    $('transcript').value = heardRaw;
+    log('Live STT (' + d.engine + '): ' + heardRaw);
+    if (heard !== heardRaw) log('Live: fillers stripped for the LLM: ' + heard);
     setLiveStatus('Thinking and speaking (streaming)...');
     const botEl = liveBubble('bot', '');
     const reply = await chatAndSpeakStreaming(heard, botEl);
@@ -1353,7 +1355,7 @@ async function startLive() {
     } else {
       livePreRoll.push(copy);
       livePreRollSamples += copy.length;
-      const cap = Math.round(liveCtx.sampleRate * 0.3);
+      const cap = Math.round(liveCtx.sampleRate * 0.5);
       while (livePreRollSamples > cap && livePreRoll.length) {
         livePreRollSamples -= livePreRoll.shift().length;
       }
@@ -1406,7 +1408,9 @@ function stopLive() {
 $('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else startLive(); });
 
 let smileTapTimer = null;
+let kuihDrag = null, kuihDragMoved = false;
 function kuihTap() {
+  if (kuihDragMoved) { kuihDragMoved = false; return; }
   const el = $('kuihAvatar');
   if (!el) return;
   el.classList.add('smile-tap');
@@ -1416,7 +1420,31 @@ function kuihTap() {
   if (!liveActive) startLive();
 }
 $('kuihAvatar').addEventListener('click', kuihTap);
-$('kuihAvatar').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kuihTap(); } });
+$('kuihAvatar').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kuihDragMoved = false; kuihTap(); } });
+// Drag the kuih anywhere on screen (click without moving still starts/smiles).
+$('kuihAvatar').addEventListener('pointerdown', (e) => {
+  const el = $('kuihAvatar');
+  const r = el.getBoundingClientRect();
+  kuihDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origLeft: r.left, origTop: r.top, w: r.width, h: r.height };
+  kuihDragMoved = false;
+  el.style.transform = 'none';
+  el.style.left = r.left + 'px';
+  el.style.top = r.top + 'px';
+  try { el.setPointerCapture(e.pointerId); } catch (err) {}
+});
+$('kuihAvatar').addEventListener('pointermove', (e) => {
+  if (!kuihDrag || e.pointerId !== kuihDrag.id) return;
+  const dx = e.clientX - kuihDrag.startX, dy = e.clientY - kuihDrag.startY;
+  if (Math.abs(dx) + Math.abs(dy) > 5) kuihDragMoved = true;
+  const maxLeft = Math.max(0, window.innerWidth - kuihDrag.w);
+  const maxTop = Math.max(0, window.innerHeight - kuihDrag.h);
+  const el = $('kuihAvatar');
+  el.style.left = Math.min(maxLeft, Math.max(0, kuihDrag.origLeft + dx)) + 'px';
+  el.style.top = Math.min(maxTop, Math.max(0, kuihDrag.origTop + dy)) + 'px';
+});
+const endKuihDrag = (e) => { if (kuihDrag && e.pointerId === kuihDrag.id) kuihDrag = null; };
+$('kuihAvatar').addEventListener('pointerup', endKuihDrag);
+$('kuihAvatar').addEventListener('pointercancel', endKuihDrag);
 
 const pipelineCard = $('pipelineCard');
 const pipelineHome = document.createComment('pipeline-home');
