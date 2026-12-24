@@ -15,6 +15,7 @@ Run from this folder:
 Then open http://127.0.0.1:8001/
 """
 import io
+import json
 import os
 import re
 from datetime import datetime
@@ -366,6 +367,98 @@ _FORMATS = {
     "flac": ("audio/flac", "FLAC", None),
     "opus": ("audio/ogg", "OGG", "OPUS"),
 }
+
+
+@app.post("/api/chat/stream")
+async def chat_stream(payload: dict):
+    """Streaming chat as server-sent events: token events, then one done event."""
+    text = str(payload.get("text") or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Missing 'text'.")
+    provider = str(payload.get("provider") or "friendly").lower()
+
+    def ev(obj):
+        return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+    def word_events(reply):
+        words = reply.split(" ")
+        for i, w in enumerate(words):
+            piece = w + (" " if i < len(words) - 1 else "")
+            yield ev({"type": "token", "text": piece})
+
+    async def gen():
+        if provider in ("friendly", "echo"):
+            reply = _friendly_reply(text) if provider == "friendly" else text
+            for chunk in word_events(reply):
+                yield chunk
+            yield ev({"type": "done", "reply": reply, "provider": provider})
+            return
+        base_url = str(payload.get("base_url") or os.getenv("LLM_BASE_URL", "http://localhost:8080/v1")).rstrip("/")
+        model = str(payload.get("model") or os.getenv("LLM_MODEL", "lfm2.5-350m"))
+        api_key = str(payload.get("api_key") or os.getenv("LLM_API_KEY", "local"))
+        system_prompt = str(payload.get("system_prompt") or "").strip() or (
+            "You are a warm, friendly Malaysian assistant. Answer in natural "
+            "Singlish and Manglish style, switching between English, Melayu and "
+            "Mandarin the way the user does. Keep replies short (one or two "
+            "sentences), simple and friendly, with a little lah, lor or mah when "
+            "it fits. Be encouraging, never formal or robotic. If you do not "
+            "know something, say so kindly in the same mix and invite a simpler question."
+        )
+        body = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": text},
+            ],
+            "stream": True,
+        }
+        import httpx
+
+        full = ""
+        try:
+            async with httpx.AsyncClient(timeout=120) as client:
+                async with client.stream(
+                    "POST",
+                    f"{base_url}/chat/completions",
+                    json=body,
+                    headers={"Authorization": f"Bearer {api_key}"},
+                ) as r:
+                    r.raise_for_status()
+                    async for line in r.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        shaft = line[5:].strip()
+                        if shaft == "[DONE]":
+                            break
+                        try:
+                            obj = json.loads(shaft)
+                            delta = obj["choices"][0]["delta"].get("content") or ""
+                        except Exception:
+                            continue
+                        if delta:
+                            full += delta
+                            yield ev({"type": "token", "text": delta})
+        except Exception as e:
+            reply = _friendly_reply(text)
+            for chunk in word_events(reply):
+                yield chunk
+            yield ev({
+                "type": "done",
+                "reply": reply,
+                "provider": provider,
+                "fallback": True,
+                "llm_error": f"LLM endpoint unreachable at {base_url}: {e}"[:300],
+            })
+            return
+        yield ev({"type": "done", "reply": full, "provider": provider, "model": model})
+
+    from fastapi.responses import StreamingResponse
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post("/api/speak")

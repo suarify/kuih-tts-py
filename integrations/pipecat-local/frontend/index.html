@@ -206,6 +206,7 @@ const $ = (id) => document.getElementById(id);
 const logEl = $('log');
 let inputBlob = null, inputUrl = null, micRecorder = null, micChunks = [], micStream = null;
 let actx = null, mediaDest = null, recorder = null, recChunks = [];
+let playlistActive = false;
 let aborter = null;
 const VOICE_FALLBACK = [
   ['yeeling', 'Yeeling', ['fast', '1m', '2m', '9m']],
@@ -334,7 +335,7 @@ async function startPlaybackRecording() {
     return true;
   } catch (e) { log('Playback recording failed: ' + e.message); return false; }
 }
-$('player').addEventListener('ended', () => { if (recorder && recorder.state !== 'inactive') recorder.stop(); });
+$('player').addEventListener('ended', () => { if (playlistActive) return; if (recorder && recorder.state !== 'inactive') recorder.stop(); });
 $('player').addEventListener('loadedmetadata', () => {
   $('audioInfo').textContent = 'Duration ' + $('player').duration.toFixed(2) + ' s';
 });
@@ -403,6 +404,123 @@ async function chat(text) {
   return d.reply;
 }
 
+async function streamChat(text, onToken) {
+  const payload = {
+    text, provider: $('provider').value,
+    model: $('llmModel').value, base_url: $('llmBase').value,
+    api_key: $('llmKey').value || undefined,
+  };
+  const sp = $('systemPrompt') ? $('systemPrompt').value.trim() : '';
+  if (sp) payload.system_prompt = sp;
+  const r = await fetch(base() + '/api/chat/stream', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
+  });
+  if (!r.ok) throw new Error('chat stream HTTP ' + r.status);
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', full = '', doneData = null;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf('\n\n')) >= 0) {
+      const evt = buf.slice(0, idx); buf = buf.slice(idx + 2);
+      for (const line of evt.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        const d = JSON.parse(line.slice(5).trim());
+        if (d.type === 'token') { full += d.text; onToken(d.text, full); }
+        else if (d.type === 'done') doneData = d;
+      }
+    }
+  }
+  return { reply: (doneData && doneData.reply) || full, fallback: !!(doneData && doneData.fallback), llm_error: (doneData && doneData.llm_error) || '' };
+}
+
+function splitSentences(buffer, flush) {
+  const parts = [];
+  const re = /[^.!?。！？]+[.!?。！？]+["']?\s*/g;
+  let m, last = 0;
+  while ((m = re.exec(buffer)) !== null) {
+    const s = m[0].trim();
+    if (s) parts.push(s);
+    last = re.lastIndex;
+  }
+  let remain = buffer.slice(last);
+  if (flush && remain.trim()) { parts.push(remain.trim()); remain = ''; }
+  return { sentences: parts, remain };
+}
+
+async function chatAndSpeakStreaming(heard, bubbleEl) {
+  aborter = new AbortController();
+  const queue = [];
+  let notify = null, streamDone = false, buffer = '', fullReply = '';
+  const wake = () => { if (notify) { const n = notify; notify = null; n(); } };
+  const nextSentence = async () => {
+    while (!queue.length && !streamDone) await new Promise((res) => { notify = res; });
+    return queue.shift();
+  };
+  const producer = (async () => {
+    try {
+      const res = await streamChat(heard, (delta, acc) => {
+        fullReply = acc;
+        $('reply').value = acc;
+        if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + acc;
+        const split = splitSentences(buffer + delta, false);
+        buffer = split.remain;
+        for (const s of split.sentences) { queue.push(s); wake(); }
+      });
+      const fin = splitSentences(buffer, true);
+      for (const s of fin.sentences) queue.push(s);
+      if (res.fallback) log('LLM unreachable (' + String(res.llm_error || '').slice(0, 160) + '). Friendly fallback used.');
+      return res;
+    } finally {
+      streamDone = true;
+      wake();
+    }
+  })();
+  playlistActive = true;
+  try {
+    if ($('recordPlayback').checked) await startPlaybackRecording();
+    let prefetch = null;
+    while (true) {
+      let sentence, blob;
+      if (prefetch) {
+        sentence = prefetch.sentence;
+        blob = await prefetch.promise;
+        prefetch = null;
+      } else {
+        sentence = await nextSentence();
+        if (!sentence) break;
+        blob = await speakText(sentence, $('voice').value, $('size').value, $('format').value);
+      }
+      if (queue.length && !prefetch) {
+        const ns = queue.shift();
+        prefetch = { sentence: ns, promise: speakText(ns, $('voice').value, $('size').value, $('format').value) };
+      }
+      if ($('format').value === 'pcm') { log('PCM streaming playback skipped (download only).'); break; }
+      const url = URL.createObjectURL(blob);
+      const dl = $('downloadLink');
+      dl.href = url; dl.download = 'kuih-speech.' + $('format').value; dl.classList.remove('hidden');
+      $('player').src = url;
+      try { await $('player').play(); }
+      catch (e) { log('Generated. Press play on the audio player (autoplay was blocked).'); break; }
+      await new Promise((res) => {
+        const done = () => res();
+        $('player').addEventListener('ended', done, { once: true });
+        setTimeout(done, 20000);
+      });
+      if (aborter && aborter.signal.aborted) break;
+    }
+  } finally {
+    playlistActive = false;
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+  const res = await producer;
+  return res.reply || fullReply;
+}
+
 async function runCascade() {
   aborter = new AbortController();
   $('runBtn').disabled = true;
@@ -419,8 +537,7 @@ async function runCascade() {
       }
       const heard = await transcribe();
       if ($('mode').value === 'full' && heard) {
-        const reply = await chat(heard);
-        if (reply) await playKuih(reply);
+        await chatAndSpeakStreaming(heard, null);
       }
     }
     log('Cascade done.');
@@ -488,10 +605,12 @@ function liveBubble(kind, text) {
   const d = document.createElement('div');
   d.className = kind === 'user' ? 'live-user' : 'live-bot';
   const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  d.textContent = (kind === 'user' ? 'You' : 'Kuih bot') + ' · ' + t + '\n' + text;
+  d.dataset.prefix = (kind === 'user' ? 'You' : 'Kuih bot') + ' · ' + t + '\n';
+  d.textContent = d.dataset.prefix + text;
   const box = $('liveLog');
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
+  return d;
 }
 
 async function processSegment(blob) {
@@ -517,19 +636,10 @@ async function processSegment(blob) {
     liveBubble('user', heard);
     $('transcript').value = heard;
     log('Live STT (' + d.engine + '): ' + heard);
-    setLiveStatus('Thinking of a friendly reply...');
-    const reply = await chat(heard);
+    setLiveStatus('Thinking and speaking (streaming)...');
+    const botEl = liveBubble('bot', '');
+    const reply = await chatAndSpeakStreaming(heard, botEl);
     if (!reply) return;
-    liveBubble('bot', reply);
-    setLiveStatus('Kuih is speaking...');
-    await playKuih(reply);
-    if ($('format').value !== 'pcm') {
-      await new Promise((res) => {
-        const done = () => res();
-        $('player').addEventListener('ended', done, { once: true });
-        setTimeout(done, 20000);
-      });
-    }
     log('Live: reply played. Listening again...');
   } catch (e) {
     log('Live error: ' + e.message);
@@ -639,6 +749,7 @@ async function startLive() {
 function stopLive() {
   liveActive = false;
   liveGen++;
+  if (aborter) aborter.abort();
   if (liveTimer) clearInterval(liveTimer);
   liveTimer = null;
   if (liveRecorder && liveRecorder.state === 'recording') {
