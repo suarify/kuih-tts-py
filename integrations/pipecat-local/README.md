@@ -134,7 +134,8 @@ can be captured with MediaRecorder while it plays.
 
 **Live conversation** mode turns the same hops into a continuous
 voice loop. Start it, speak, and pause: the browser segments your
-speech on silence (900 ms), transcribes the segment with the selected
+speech on silence (adaptive level threshold, 650 ms pause, with a live
+level meter and status line), transcribes the segment with the selected
 Scicom engine, sends it to the selected LLM provider, and speaks the
 reply with the selected Kuih voice, then listens again. Listening
 pauses while the reply plays. Use headphones so speaker output is not

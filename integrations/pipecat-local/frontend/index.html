@@ -141,6 +141,8 @@
   and speaks the reply with Kuih, then listens again. Use headphones so the speaker output
   is not picked up as your next turn. The dropdowns above choose every hop.</p>
   <button id="liveBtn" type="button">Start live conversation</button>
+  <div class="hint" id="liveStatus">Mic idle.</div>
+  <div style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
   <div id="liveLog"></div>
 </div>
 
@@ -463,7 +465,9 @@ $('micBtn').addEventListener('click', async () => {
 // ---- Live conversation: continuous VAD-segmented turns through the same hops ----
 let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liveAnalyser = null;
 let liveRecorder = null, liveChunks = [], liveTimer = null, liveRecording = false;
-let liveLastLoud = 0, liveStartedAt = 0;
+let liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005;
+
+function setLiveStatus(t) { const el = $('liveStatus'); if (el) el.textContent = t; }
 
 function liveBubble(kind, text) {
   const d = document.createElement('div');
@@ -478,6 +482,7 @@ function liveBubble(kind, text) {
 async function processSegment(blob) {
   if (liveBusy) return;
   liveBusy = true;
+  setLiveStatus('Transcribing your speech...');
   try {
     let wav;
     try { wav = await audioToWav16(blob); } catch (e) { wav = blob; }
@@ -492,9 +497,11 @@ async function processSegment(blob) {
     liveBubble('user', heard);
     $('transcript').value = heard;
     log('Live STT (' + d.engine + '): ' + heard);
+    setLiveStatus('Thinking of a friendly reply...');
     const reply = await chat(heard);
     if (!reply) return;
     liveBubble('bot', reply);
+    setLiveStatus('Kuih is speaking...');
     await playKuih(reply);
     if ($('format').value !== 'pcm') {
       await new Promise((res) => {
@@ -508,20 +515,28 @@ async function processSegment(blob) {
     log('Live error: ' + e.message);
   } finally {
     liveBusy = false;
+    if (liveActive) setLiveStatus('Listening... speak now');
   }
 }
 window.__processSegmentForTest = processSegment;
 
 function liveTick() {
   if (!liveActive || !liveAnalyser) return;
+  if (liveCtx && liveCtx.state === 'suspended') liveCtx.resume();
   const data = new Float32Array(liveAnalyser.fftSize);
   liveAnalyser.getFloatTimeDomainData(data);
   let sum = 0;
   for (const v of data) sum += v * v;
   const rms = Math.sqrt(sum / data.length);
+  const meter = $('liveLevel');
+  if (meter) meter.style.width = Math.min(100, rms * 400) + '%';
   const now = performance.now();
+  if (!liveRecording && !liveBusy) {
+    liveNoise = Math.min(0.02, Math.max(0.003, liveNoise * 0.98 + rms * 0.02));
+  }
+  const threshold = Math.max(0.008, Math.min(0.02, liveNoise * 2.5));
   if (!liveRecording) {
-    if (rms > 0.02 && !liveBusy) {
+    if (rms > threshold && !liveBusy) {
       liveChunks = [];
       liveRecorder = new MediaRecorder(liveStream);
       liveRecorder.ondataavailable = (e) => { if (e.data.size) liveChunks.push(e.data); };
@@ -534,10 +549,11 @@ function liveTick() {
       liveStartedAt = now;
       liveLastLoud = now;
       log('Live: hearing you...');
+      setLiveStatus('Hearing you... keep talking, pause when done');
     }
   } else {
-    if (rms > 0.02) liveLastLoud = now;
-    if (now - liveLastLoud > 900 && now - liveStartedAt > 400 && liveRecorder && liveRecorder.state === 'recording') {
+    if (rms > threshold) liveLastLoud = now;
+    if (now - liveLastLoud > 650 && now - liveStartedAt > 400 && liveRecorder && liveRecorder.state === 'recording') {
       liveRecorder.stop();
     }
   }
@@ -553,6 +569,7 @@ async function startLive() {
     return;
   }
   liveCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await liveCtx.resume();
   const src = liveCtx.createMediaStreamSource(liveStream);
   liveAnalyser = liveCtx.createAnalyser();
   liveAnalyser.fftSize = 512;
@@ -560,6 +577,7 @@ async function startLive() {
   liveActive = true;
   liveTimer = setInterval(liveTick, 100);
   $('liveBtn').textContent = 'Stop live conversation';
+  setLiveStatus('Listening... speak now (use headphones)');
   liveBubble('bot', 'Listening. Speak now, then pause and I will reply.');
   log('Live conversation started. Speak, then pause.');
 }
@@ -577,6 +595,8 @@ function stopLive() {
   if (liveCtx) liveCtx.close();
   liveStream = null; liveCtx = null;
   $('liveBtn').textContent = 'Start live conversation';
+  setLiveStatus('Stopped.');
+  const meter0 = $('liveLevel'); if (meter0) meter0.style.width = '0%';
   $('player').pause();
   log('Live conversation stopped.');
 }
