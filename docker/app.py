@@ -118,6 +118,25 @@ def list_models(request: Request):
     return {"object": "list", "data": data}
 
 
+@app.get("/v1/models/{model_id}")
+def retrieve_model(model_id: str, request: Request):
+    if not _authed(request):
+        return _error(401, "Incorrect API key provided.", "invalid_api_key")
+    for v in list_voices():
+        for size_key in v["sizes"]:
+            if _model_id(v["key"], size_key) == model_id:
+                return {"id": model_id, "object": "model", "created": 0, "owned_by": "suarify"}
+    return JSONResponse(
+        status_code=404,
+        content={"error": {
+            "message": f"The model '{model_id}' does not exist",
+            "type": "invalid_request_error",
+            "param": None,
+            "code": "model_not_found",
+        }},
+    )
+
+
 @app.post("/v1/audio/speech")
 def speech(payload: dict, request: Request):
     if not _authed(request):
@@ -146,8 +165,19 @@ def speech(payload: dict, request: Request):
         return _error(400, "Invalid 'speed' value.")
     speed = min(max(speed, 0.25), 4.0)
 
+    # Kuih-specific optional synthesis controls (not part of the OpenAI
+    # schema; OpenAI clients can send them via extra_body).
+    synth_kwargs = {"speed": min(max(speed, 0.25), 4.0)}
+    for param, lo, hi in (("pitch", -4.0, 4.0), ("volume", 0.0, 2.0)):
+        if payload.get(param) is not None:
+            try:
+                value = float(payload[param])
+            except (TypeError, ValueError):
+                return _error(400, f"Invalid '{param}' value.")
+            synth_kwargs[param] = min(max(value, lo), hi)
+
     tts = load_tts(voice=voice_key, size=size_key)
-    audio, _sr = tts.speak(text, speed=speed)
+    audio, _sr = tts.speak(text, **synth_kwargs)
     if fmt == "pcm":
         body = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
         media = "audio/pcm"
