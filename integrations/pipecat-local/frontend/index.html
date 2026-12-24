@@ -24,6 +24,10 @@
   .hint { font-size: .82rem; color: #5b6b72; margin-top: .2rem; }
   .stage { font-size: .78rem; font-weight: 800; letter-spacing: .06em; color: #265c36; }
   .hidden { display: none; }
+  #liveLog { max-height: 260px; overflow-y: auto; margin-top: .6rem; }
+  .live-user, .live-bot { padding: .45rem .8rem; border-radius: 14px; margin: .45rem 0; max-width: 88%; }
+  .live-user { background: #ffe9e5; margin-left: auto; text-align: right; }
+  .live-bot { background: #e7f4e7; margin-right: auto; }
   a.download { font-weight: 700; }
 </style>
 </head>
@@ -106,6 +110,16 @@
     <button id="runBtn" type="button">Run full cascade</button>
     <button id="stopBtn" class="plain" type="button">Stop</button>
   </div>
+</div>
+
+<div class="card">
+  <span class="stage">LIVE CONVERSATION</span>
+  <p class="hint">Start listening, then talk normally. The browser segments your speech on silence,
+  transcribes it with the selected Scicom engine, sends it to the selected LLM provider,
+  and speaks the reply with Kuih, then listens again. Use headphones so the speaker output
+  is not picked up as your next turn. The dropdowns above choose every hop.</p>
+  <button id="liveBtn" type="button">Start live conversation</button>
+  <div id="liveLog"></div>
 </div>
 
 <div class="card">
@@ -411,6 +425,128 @@ $('micBtn').addEventListener('click', async () => {
   $('micBtn').textContent = 'Stop recording';
   log('Recording microphone... click Stop recording when done.');
 });
+
+// ---- Live conversation: continuous VAD-segmented turns through the same hops ----
+let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liveAnalyser = null;
+let liveRecorder = null, liveChunks = [], liveTimer = null, liveRecording = false;
+let liveLastLoud = 0, liveStartedAt = 0;
+
+function liveBubble(kind, text) {
+  const d = document.createElement('div');
+  d.className = kind === 'user' ? 'live-user' : 'live-bot';
+  d.textContent = (kind === 'user' ? 'You: ' : 'Kuih bot: ') + text;
+  const box = $('liveLog');
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function processSegment(blob) {
+  if (liveBusy) return;
+  liveBusy = true;
+  try {
+    let wav;
+    try { wav = await audioToWav16(blob); } catch (e) { wav = blob; }
+    const fd = new FormData();
+    fd.append('file', wav, 'segment.wav');
+    fd.append('engine', $('engine').value);
+    const r = await fetch(base() + '/api/transcribe', { method: 'POST', body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('transcribe HTTP ' + r.status + ': ' + (d.detail || JSON.stringify(d)));
+    const heard = (d.text || '').trim();
+    if (!heard) { log('Live: empty transcription, listening again.'); return; }
+    liveBubble('user', heard);
+    $('transcript').value = heard;
+    log('Live STT (' + d.engine + '): ' + heard);
+    const reply = await chat(heard);
+    if (!reply) return;
+    liveBubble('bot', reply);
+    await playKuih(reply);
+    if ($('format').value !== 'pcm') {
+      await new Promise((res) => {
+        const done = () => res();
+        $('player').addEventListener('ended', done, { once: true });
+        setTimeout(done, 20000);
+      });
+    }
+    log('Live: reply played. Listening again...');
+  } catch (e) {
+    log('Live error: ' + e.message);
+  } finally {
+    liveBusy = false;
+  }
+}
+window.__processSegmentForTest = processSegment;
+
+function liveTick() {
+  if (!liveActive || !liveAnalyser) return;
+  const data = new Float32Array(liveAnalyser.fftSize);
+  liveAnalyser.getFloatTimeDomainData(data);
+  let sum = 0;
+  for (const v of data) sum += v * v;
+  const rms = Math.sqrt(sum / data.length);
+  const now = performance.now();
+  if (!liveRecording) {
+    if (rms > 0.02 && !liveBusy) {
+      liveChunks = [];
+      liveRecorder = new MediaRecorder(liveStream);
+      liveRecorder.ondataavailable = (e) => { if (e.data.size) liveChunks.push(e.data); };
+      liveRecorder.onstop = () => {
+        liveRecording = false;
+        if (liveActive) processSegment(new Blob(liveChunks));
+      };
+      liveRecorder.start();
+      liveRecording = true;
+      liveStartedAt = now;
+      liveLastLoud = now;
+      log('Live: hearing you...');
+    }
+  } else {
+    if (rms > 0.02) liveLastLoud = now;
+    if (now - liveLastLoud > 900 && now - liveStartedAt > 400 && liveRecorder && liveRecorder.state === 'recording') {
+      liveRecorder.stop();
+    }
+  }
+}
+
+async function startLive() {
+  try {
+    liveStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
+  } catch (e) {
+    log('Microphone failed: ' + e.message);
+    return;
+  }
+  liveCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = liveCtx.createMediaStreamSource(liveStream);
+  liveAnalyser = liveCtx.createAnalyser();
+  liveAnalyser.fftSize = 512;
+  src.connect(liveAnalyser);
+  liveActive = true;
+  liveTimer = setInterval(liveTick, 100);
+  $('liveBtn').textContent = 'Stop live conversation';
+  liveBubble('bot', 'Listening. Speak now, then pause and I will reply.');
+  log('Live conversation started. Speak, then pause.');
+}
+
+function stopLive() {
+  liveActive = false;
+  if (liveTimer) clearInterval(liveTimer);
+  liveTimer = null;
+  if (liveRecorder && liveRecorder.state === 'recording') {
+    liveRecorder.onstop = null;
+    liveRecorder.stop();
+  }
+  liveRecording = false;
+  if (liveStream) liveStream.getTracks().forEach(t => t.stop());
+  if (liveCtx) liveCtx.close();
+  liveStream = null; liveCtx = null;
+  $('liveBtn').textContent = 'Start live conversation';
+  $('player').pause();
+  log('Live conversation stopped.');
+}
+
+$('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else startLive(); });
 
 loadOptions();
 </script>

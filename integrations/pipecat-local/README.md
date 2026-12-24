@@ -129,6 +129,17 @@ logging each stage. Individual Transcribe, Ask LLM and Speak buttons
 test one hop at a time. Speak results can be downloaded, and playback
 can be captured with MediaRecorder while it plays.
 
+**Live conversation** mode turns the same hops into a continuous
+voice loop. Start it, speak, and pause: the browser segments your
+speech on silence (900 ms), transcribes the segment with the selected
+Scicom engine, sends it to the selected LLM provider, and speaks the
+reply with the selected Kuih voice, then listens again. Listening
+pauses while the reply plays. Use headphones so speaker output is not
+picked up as your next turn, and stop with the same button. This
+browser loop is a testing convenience; the Pipecat pipeline in
+`pipecat_app.py` is the realtime path when you need true streaming
+transports.
+
 Tester endpoints: `GET /api/options`, `POST /api/transcribe`
 (multipart audio plus `engine`), `POST /api/chat`
 (`text`, `provider`, `model`, `base_url`, `api_key`), and
