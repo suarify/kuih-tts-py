@@ -97,6 +97,45 @@ Expected: synthesis line, the heard transcript containing
 | `test_loopback.py` | Kuih TTS to Scicom STT round-trip test |
 | `requirements.txt` | `kuih-tts`, `pipecat-ai[local]`, `sherpa-onnx` |
 
+## Browser cascade tester frontend
+
+`frontend/index.html` plus `fe_server.py` give a browser test page for
+the cascade without a microphone pipeline. Start the tester server
+from this folder:
+
+```bash
+pip install -r requirements.txt
+uvicorn fe_server:app --host 127.0.0.1 --port 8001
+```
+
+Open http://127.0.0.1:8001/ . Dropdowns choose every hop:
+
+- **Test mode:** full cascade, TTS only, or STT only.
+- **ASR engine:** Scicom Transducer (default) or Scicom CTC. Both load
+  through sherpa-onnx; the CTC export uses the Zipformer CTC path.
+- **LLM provider:** Echo (repeats the transcript, no LLM needed),
+  LFM2.5-350M via llama.cpp, or a custom OpenAI-compatible base URL
+  and model name. The LLM hop is a plain HTTP chat call from the
+  tester server, so the browser never needs provider keys beyond what
+  you type into the LLM key field.
+- **Kuih voice and size:** all 12 voices from `/api/options`, sizes
+  filtered per voice, plus format, speed, pitch and volume.
+
+Input can come from the microphone recorder, an uploaded audio file,
+typed seed text synthesized by Kuih, or the one-click generated test
+clip. **Run full cascade** then walks generated clip (or your
+recording) through transcription, the LLM reply, and Kuih playback,
+logging each stage. Individual Transcribe, Ask LLM and Speak buttons
+test one hop at a time. Speak results can be downloaded, and playback
+can be captured with MediaRecorder while it plays.
+
+Tester endpoints: `GET /api/options`, `POST /api/transcribe`
+(multipart audio plus `engine`), `POST /api/chat`
+(`text`, `provider`, `model`, `base_url`, `api_key`), and
+`POST /api/speak` (`text`, `voice`, `size`, `format`, `speed`,
+`pitch`, `volume`). The tester server is for local testing only; the
+Docker OpenAI server in `../docker/` is the deployment surface.
+
 ## Limits
 
 - STT is offline per utterance: Pipecat VAD segments the microphone

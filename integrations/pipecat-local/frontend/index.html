@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuih Pipecat Cascade Tester</title>
+<style>
+  body { font-family: system-ui, -apple-system, Arial, sans-serif; margin: 2rem auto; max-width: 820px; padding: 0 1rem; color: #16303d; background: #fdf6ee; }
+  h1 { font-size: 1.4rem; margin-bottom: .2rem; }
+  .sub { color: #5b6b72; margin-top: 0; }
+  .card { background: #fff; border: 2px solid #16303d; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  .card h3 { margin-top: 0; }
+  label { display: block; font-weight: 600; margin: .7rem 0 .25rem; font-size: .9rem; }
+  input[type=text], input[type=password], select, textarea { width: 100%; box-sizing: border-box; padding: .5rem; border: 1.5px solid #16303d; border-radius: 10px; font: inherit; background: #fff; }
+  textarea { min-height: 4.2rem; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  button { font: inherit; font-weight: 700; padding: .55rem 1.1rem; border-radius: 999px; border: 2px solid #16303d; background: #fff0ee; color: #c93a2c; cursor: pointer; margin: .4rem .4rem .4rem 0; }
+  button:hover { background: #ffe3de; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.plain { color: #16303d; background: #fff; }
+  audio { width: 100%; margin-top: .6rem; }
+  #log { background: #16303d; color: #d9f2d5; padding: .8rem 1rem; border-radius: 12px; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; white-space: pre-wrap; min-height: 5rem; }
+  .hint { font-size: .82rem; color: #5b6b72; margin-top: .2rem; }
+  .stage { font-size: .78rem; font-weight: 800; letter-spacing: .06em; color: #265c36; }
+  .hidden { display: none; }
+  a.download { font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>Kuih Pipecat cascade tester</h1>
+<p class="sub">Drop-downs choose every hop: ASR engine, LLM provider, Kuih voice and size. Run the full cascade or test one hop at a time.</p>
+
+<div class="card">
+  <span class="stage">PIPELINE CHOICES</span>
+  <div class="row">
+    <div>
+      <label for="mode">Test mode</label>
+      <select id="mode">
+        <option value="full" selected>Full cascade (STT to LLM to TTS)</option>
+        <option value="tts">TTS only (type text, hear Kuih)</option>
+        <option value="stt">STT only (audio to text)</option>
+      </select>
+    </div>
+    <div>
+      <label for="engine">ASR engine (Scicom)</label>
+      <select id="engine">
+        <option value="transducer" selected>Scicom Transducer (default)</option>
+        <option value="ctc">Scicom CTC</option>
+      </select>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="provider">LLM provider</label>
+      <select id="provider">
+        <option value="echo" selected>Echo (no LLM, repeats transcript)</option>
+        <option value="lfm">LFM2.5-350M via llama.cpp</option>
+        <option value="custom">Custom OpenAI-compatible</option>
+      </select>
+    </div>
+    <div>
+      <label for="llmModel">LLM model name</label>
+      <input type="text" id="llmModel" value="lfm2.5-350m">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="llmBase">LLM base URL</label>
+      <input type="text" id="llmBase" value="http://localhost:8080/v1">
+    </div>
+    <div>
+      <label for="llmKey">LLM API key</label>
+      <input type="password" id="llmKey" placeholder="local">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="voice">Kuih voice</label>
+      <select id="voice"></select>
+    </div>
+    <div>
+      <label for="size">Kuih size</label>
+      <select id="size"></select>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="format">Audio format</label>
+      <select id="format">
+        <option value="wav" selected>wav</option>
+        <option value="mp3">mp3</option>
+        <option value="flac">flac</option>
+        <option value="opus">opus</option>
+        <option value="pcm">pcm (download only)</option>
+      </select>
+    </div>
+    <div>
+      <label for="baseUrl">Tester server base URL</label>
+      <input type="text" id="baseUrl" value="">
+      <div class="hint">Defaults to this server. Set http://localhost:8001 if you opened this file directly.</div>
+    </div>
+  </div>
+  <label style="display:inline;font-weight:400"><input type="checkbox" id="recordPlayback"> Record Kuih playback while it plays</label>
+  <div style="margin-top:.6rem">
+    <button id="runBtn" type="button">Run full cascade</button>
+    <button id="stopBtn" class="plain" type="button">Stop</button>
+  </div>
+</div>
+
+<div class="card">
+  <span class="stage">1. INPUT AUDIO OR TEXT</span>
+  <label for="text">Seed text (used for TTS-only mode and the generated test clip)</label>
+  <textarea id="text">Selamat pagi, saya dari Kuala Lumpur.</textarea>
+  <div>
+    <button id="micBtn" class="plain" type="button">Record microphone</button>
+    <button id="testClipBtn" class="plain" type="button">Use generated test audio</button>
+    <label style="display:inline-block;margin-left:.6rem">Upload audio <input type="file" id="fileInput" accept="audio/*,.wav,.mp3,.webm,.flac,.ogg"></label>
+  </div>
+  <audio id="inputPlayer" controls preload="none"></audio>
+  <div class="hint" id="inputInfo">No input audio yet. Record, upload, or generate the test clip.</div>
+</div>
+
+<div class="card">
+  <span class="stage">2. TRANSCRIPT (SCICOM STT)</span>
+  <textarea id="transcript" placeholder="Transcription appears here. You can edit it before sending it to the LLM."></textarea>
+  <button id="transcribeBtn" class="plain" type="button">Transcribe input audio</button>
+</div>
+
+<div class="card">
+  <span class="stage">3. LLM REPLY</span>
+  <textarea id="reply" placeholder="LLM reply appears here. You can edit it before speaking."></textarea>
+  <button id="chatBtn" class="plain" type="button">Ask LLM</button>
+</div>
+
+<div class="card">
+  <span class="stage">4. KUIH SPEECH</span>
+  <div>
+    <button id="speakBtn" type="button">Speak reply with Kuih</button>
+    <a id="downloadLink" class="download hidden" href="#" download="kuih-speech.wav">Download audio</a>
+  </div>
+  <audio id="player" controls preload="none"></audio>
+  <div class="hint" id="audioInfo">No speech generated yet.</div>
+  <div class="hint">Playback recording (when ticked above):</div>
+  <audio id="recPlayer" controls preload="none"></audio>
+  <a id="recDownload" class="download hidden" href="#" download="kuih-playback-recording.webm">Download recording</a>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0">Cascade log</h3>
+  <div id="log">Ready. Pick a mode, then Run full cascade.</div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+let inputBlob = null, inputUrl = null, micRecorder = null, micChunks = [], micStream = null;
+let actx = null, mediaDest = null, recorder = null, recChunks = [];
+let aborter = null;
+const VOICE_FALLBACK = [
+  ['yeeling', 'Yeeling', ['fast', '1m', '2m', '9m']],
+  ['yiklun', 'Yiklun', ['fast', '1m', '2m', '9m']],
+  ['yamini', 'Yamini', ['fast', '1m', '2m', '9m']],
+  ['yogesh', 'Yogesh', ['fast', '1m', '2m', '9m']],
+  ['yana', 'Yana', ['fast', '1m', '2m', '9m']],
+  ['yazir', 'Yazir', ['fast', '1m', '2m', '9m']],
+  ['yashini', 'Yashini (Tamil)', ['fast', '1m', '2m', '9m']],
+  ['yogeshan', 'Yogeshan (Tamil)', ['fast', '1m', '2m', '9m']],
+  ['yeelian', 'Yeelian (Hokkien)', ['fast', '1m', '9m']],
+  ['yiklung', 'Yiklung (Hokkien)', ['fast', '1m', '9m']],
+  ['yeelinghk', 'Yeeling (Cantonese)', ['fast', '1m', '9m']],
+  ['yiklunghk', 'Yiklung (Cantonese)', ['fast', '9m']],
+];
+let voiceData = VOICE_FALLBACK;
+
+function base() { return $('baseUrl').value.replace(/\/+$/, ''); }
+function log(msg) { logEl.textContent += '\n' + msg; }
+function logSet(msg) { logEl.textContent = msg; }
+if (location.protocol === 'http:' || location.protocol === 'https:') $('baseUrl').value = location.origin;
+else $('baseUrl').value = 'http://localhost:8001';
+
+function fillVoices() {
+  const vs = $('voice'), prev = vs.value || 'yeeling';
+  vs.innerHTML = '';
+  for (const [key, name] of voiceData) {
+    const o = document.createElement('option'); o.value = key; o.textContent = name; vs.appendChild(o);
+  }
+  vs.value = voiceData.some(v => v[0] === prev) ? prev : 'yeeling';
+  fillSizes();
+}
+function fillSizes() {
+  const entry = voiceData.find(v => v[0] === $('voice').value) || voiceData[0];
+  const ss = $('size'), prev = ss.value || 'fast';
+  ss.innerHTML = '';
+  for (const s of entry[2]) {
+    const o = document.createElement('option'); o.value = s; o.textContent = s; ss.appendChild(o);
+  }
+  ss.value = entry[2].includes(prev) ? prev : entry[2][0];
+}
+$('voice').addEventListener('change', fillSizes);
+fillVoices();
+
+async function loadOptions() {
+  try {
+    const r = await fetch(base() + '/api/options');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (Array.isArray(d.voices) && d.voices.length) {
+      voiceData = d.voices.map(v => [v.key, v.name, v.sizes]);
+      fillVoices();
+    }
+    logSet('Options loaded: ' + voiceData.length + ' voices. Ready.');
+  } catch (e) {
+    logSet('Options endpoint unavailable (' + e.message + '). Using built-in voice list.');
+  }
+}
+
+function setInputBlob(blob, label) {
+  inputBlob = blob;
+  if (inputUrl) URL.revokeObjectURL(inputUrl);
+  inputUrl = URL.createObjectURL(blob);
+  $('inputPlayer').src = inputUrl;
+  $('inputInfo').textContent = label + ': ' + blob.size + ' bytes';
+}
+
+async function audioToWav16(blob) {
+  const buf = await blob.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const decoded = await ctx.decodeAudioData(buf.slice(0));
+    const out = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+    const src = out.createBufferSource(); src.buffer = decoded; src.connect(out.destination); src.start();
+    const rendered = await out.startRendering();
+    const ch = rendered.getChannelData(0);
+    const wav = new DataView(new ArrayBuffer(44 + ch.length * 2));
+    const wstr = (off, s) => { for (let i = 0; i < s.length; i++) wav.setUint8(off + i, s.charCodeAt(i)); };
+    wstr(0, 'RIFF'); wav.setUint32(4, 36 + ch.length * 2, true); wstr(8, 'WAVEfmt ');
+    wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+    wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
+    wstr(36, 'data'); wav.setUint32(40, ch.length * 2, true);
+    for (let i = 0; i < ch.length; i++) wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, ch[i])) * 32767, true);
+    return new Blob([wav], { type: 'audio/wav' });
+  } finally { ctx.close(); }
+}
+
+async function speakText(text, voice, size, format) {
+  const r = await fetch(base() + '/api/speak', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, voice, size, format }),
+    signal: aborter ? aborter.signal : undefined,
+  });
+  if (!r.ok) {
+    let m = 'HTTP ' + r.status;
+    try { const d = await r.json(); m += ': ' + (d.detail || JSON.stringify(d)); } catch (e) {}
+    throw new Error(m);
+  }
+  return r.blob();
+}
+
+function ensureGraph() {
+  if (actx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  actx = new AC();
+  const src = actx.createMediaElementSource($('player'));
+  src.connect(actx.destination);
+  mediaDest = actx.createMediaStreamDestination();
+  src.connect(mediaDest);
+}
+async function startPlaybackRecording() {
+  try {
+    ensureGraph(); await actx.resume();
+    recChunks = [];
+    recorder = new MediaRecorder(mediaDest.stream);
+    recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+    recorder.onstop = () => {
+      const blob = new Blob(recChunks, { type: recorder.mimeType || 'audio/webm' });
+      const url = URL.createObjectURL(blob);
+      $('recPlayer').src = url;
+      const dl = $('recDownload'); dl.href = url; dl.classList.remove('hidden');
+      log('Playback recording ready: ' + blob.size + ' bytes.');
+      recorder = null;
+    };
+    recorder.start();
+    return true;
+  } catch (e) { log('Playback recording failed: ' + e.message); return false; }
+}
+$('player').addEventListener('ended', () => { if (recorder && recorder.state !== 'inactive') recorder.stop(); });
+$('player').addEventListener('loadedmetadata', () => {
+  $('audioInfo').textContent = 'Duration ' + $('player').duration.toFixed(2) + ' s';
+});
+
+async function playKuih(text) {
+  const voice = $('voice').value, size = $('size').value, format = $('format').value;
+  log('TTS: ' + voice + '-' + size + ' speaking: ' + text.slice(0, 80));
+  const blob = await speakText(text, voice, size, format);
+  const url = URL.createObjectURL(blob);
+  const dl = $('downloadLink');
+  dl.href = url; dl.download = 'kuih-speech.' + (format === 'pcm' ? 'pcm' : format); dl.classList.remove('hidden');
+  $('audioInfo').textContent = blob.size + ' bytes generated.';
+  if (format === 'pcm') { log('PCM cannot play in the browser. Use Download audio.'); return; }
+  $('player').src = url;
+  if ($('recordPlayback').checked) await startPlaybackRecording();
+  try { await $('player').play(); log('Playing Kuih audio...'); }
+  catch (e) { log('Generated. Press play on the audio player (autoplay was blocked).'); }
+}
+
+async function transcribe() {
+  if (!inputBlob) { log('STT: no input audio yet. Record, upload, or use generated test audio.'); return ''; }
+  log('STT: converting input audio to 16 kHz WAV...');
+  let wav;
+  try { wav = await audioToWav16(inputBlob); }
+  catch (e) { wav = inputBlob; log('Browser decode failed (' + e.message + '), sending original file.'); }
+  const fd = new FormData();
+  fd.append('file', wav, 'input.wav');
+  fd.append('engine', $('engine').value);
+  log('STT: sending to Scicom ' + $('engine').value + '...');
+  const r = await fetch(base() + '/api/transcribe', { method: 'POST', body: fd, signal: aborter ? aborter.signal : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('transcribe HTTP ' + r.status + ': ' + (d.detail || JSON.stringify(d)));
+  $('transcript').value = d.text;
+  log('STT heard (' + d.engine + '): ' + d.text);
+  return d.text;
+}
+
+async function chat(text) {
+  const payload = {
+    text, provider: $('provider').value,
+    model: $('llmModel').value, base_url: $('llmBase').value,
+    api_key: $('llmKey').value || undefined,
+  };
+  log('LLM: asking ' + payload.provider + ' (' + payload.model + ')...');
+  const r = await fetch(base() + '/api/chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('chat HTTP ' + r.status + ': ' + (d.detail || JSON.stringify(d)));
+  $('reply').value = d.reply;
+  log('LLM replied: ' + d.reply.slice(0, 120));
+  return d.reply;
+}
+
+async function runCascade() {
+  aborter = new AbortController();
+  $('runBtn').disabled = true;
+  logSet('Cascade started (mode: ' + $('mode').value + ')');
+  try {
+    if ($('mode').value === 'tts') {
+      await playKuih($('text').value);
+    } else {
+      if (!inputBlob) {
+        log('No input audio. Generating test clip with Kuih first...');
+        const blob = await speakText($('text').value, $('voice').value, $('size').value, 'wav');
+        setInputBlob(blob, 'Generated test audio');
+        $('inputPlayer').src = URL.createObjectURL(blob);
+      }
+      const heard = await transcribe();
+      if ($('mode').value === 'full' && heard) {
+        const reply = await chat(heard);
+        if (reply) await playKuih(reply);
+      }
+    }
+    log('Cascade done.');
+  } catch (e) {
+    if (e.name === 'AbortError') log('Stopped by user.');
+    else log('Error: ' + e.message);
+  } finally {
+    $('runBtn').disabled = false;
+  }
+}
+$('runBtn').addEventListener('click', runCascade);
+$('transcribeBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await transcribe(); } catch (e) { log('Error: ' + e.message); } });
+$('chatBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await chat($('transcript').value || $('text').value); } catch (e) { log('Error: ' + e.message); } });
+$('speakBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await playKuih($('reply').value || $('text').value); } catch (e) { log('Error: ' + e.message); } });
+$('stopBtn').addEventListener('click', () => {
+  if (aborter) aborter.abort();
+  $('player').pause();
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  if (micRecorder && micRecorder.state === 'recording') micRecorder.stop();
+});
+
+$('testClipBtn').addEventListener('click', async () => {
+  try {
+    log('Generating test clip with Kuih...');
+    const blob = await speakText($('text').value, $('voice').value, $('size').value, 'wav');
+    setInputBlob(blob, 'Generated test audio');
+    log('Test clip ready (' + blob.size + ' bytes). Press Transcribe input audio.');
+  } catch (e) { log('Error: ' + e.message); }
+});
+$('fileInput').addEventListener('change', () => {
+  const f = $('fileInput').files[0];
+  if (f) { setInputBlob(f, 'Uploaded ' + f.name); log('Uploaded audio ready for transcription.'); }
+});
+$('micBtn').addEventListener('click', async () => {
+  if (micRecorder && micRecorder.state === 'recording') { micRecorder.stop(); return; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) { log('Microphone failed: ' + e.message); return; }
+  micChunks = [];
+  micRecorder = new MediaRecorder(micStream);
+  micRecorder.ondataavailable = (e) => { if (e.data.size) micChunks.push(e.data); };
+  micRecorder.onstop = () => {
+    micStream.getTracks().forEach(t => t.stop());
+    const blob = new Blob(micChunks, { type: micRecorder.mimeType || 'audio/webm' });
+    setInputBlob(blob, 'Microphone recording');
+    $('micBtn').textContent = 'Record microphone';
+    log('Microphone recording ready. Press Transcribe input audio.');
+    micRecorder = null;
+  };
+  micRecorder.start();
+  $('micBtn').textContent = 'Stop recording';
+  log('Recording microphone... click Stop recording when done.');
+});
+
+loadOptions();
+</script>
+</body>
+</html>
