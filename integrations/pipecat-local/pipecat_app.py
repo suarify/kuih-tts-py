@@ -59,7 +59,22 @@ async def main() -> None:
         size=os.getenv("KUIH_SIZE", "fast"),
     )
 
-    context = LLMContext()
+    context = LLMContext(
+        [
+            {
+                "role": "system",
+                "content": (
+                    "You are a warm, friendly Malaysian assistant. Greet the user "
+                    "warmly, keep replies short (one or two sentences), use simple "
+                    "friendly words, and reply in the same language mix the user "
+                    "uses, including Bahasa Malaysia, Mandarin, Tamil or Singlish "
+                    "particles like lah, lor and mah when they use them. Be "
+                    "encouraging, never formal or robotic, and if you do not know "
+                    "something, say so kindly and invite a simpler question."
+                ),
+            }
+        ]
+    )
     aggregators = LLMContextAggregatorPair(context)
 
     pipeline = Pipeline(

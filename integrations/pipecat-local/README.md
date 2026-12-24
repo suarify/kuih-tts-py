@@ -113,9 +113,12 @@ Open http://127.0.0.1:8001/ . Dropdowns choose every hop:
 - **Test mode:** full cascade, TTS only, or STT only.
 - **ASR engine:** Scicom Transducer (default) or Scicom CTC. Both load
   through sherpa-onnx; the CTC export uses the Zipformer CTC path.
-- **LLM provider:** Echo (repeats the transcript, no LLM needed),
+- **LLM provider:** Friendly bot (built-in warm Malaysian-mixed replies,
+  no LLM server needed, the default), Echo (repeats the transcript),
   LFM2.5-350M via llama.cpp, or a custom OpenAI-compatible base URL
-  and model name. The LLM hop is a plain HTTP chat call from the
+  and model name. The LFM and custom hops use a friendly system prompt
+  (warm, short replies in the user's language mix). Except for the
+  built-in Friendly bot, the LLM hop is a plain HTTP chat call from the
   tester server, so the browser never needs provider keys beyond what
   you type into the LLM key field.
 - **Kuih voice and size:** all 12 voices from `/api/options`, sizes

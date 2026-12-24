@@ -108,6 +108,7 @@ def options():
             {"id": "ctc", "label": "Scicom CTC"},
         ],
         "llm_providers": [
+            {"id": "friendly", "label": "Friendly bot (built-in, no LLM server)"},
             {"id": "echo", "label": "Echo (no LLM, repeats transcript)"},
             {"id": "lfm", "label": "LFM2.5-350M via llama.cpp"},
             {"id": "custom", "label": "Custom OpenAI-compatible"},
@@ -141,12 +142,56 @@ async def transcribe(file: UploadFile = File(...), engine: str = Form("transduce
     return {"text": text, "engine": engine}
 
 
+def _friendly_reply(text: str) -> str:
+    """Built-in warm replies in a Malaysian mix, no LLM server needed."""
+    t = text.lower()
+
+    def pick(options):
+        return options[sum(t.encode("utf-8", "ignore")) % len(options)]
+
+    if any(w in t for w in ("selamat pagi", "selamat petang", "selamat malam", "selamat datang", "hello", "hai", "vanakkam", "வணக்கம்", "你好", "早上好")):
+        return pick([
+            "Selamat pagi! Senang jumpa awak. Apa khabar hari ini?",
+            "Hai! Terima kasih datang bersembang dengan saya. Apa yang awak nak buat hari ini?",
+            "Hello! Bestnya dapat dengar suara awak. Ada apa saya boleh tolong?",
+        ])
+    if any(w in t for w in ("apa khabar", "how are you", "khabar baik", "sihat")):
+        return pick([
+            "Khabar baik, terima kasih tanya! Awak sihat? Ada apa-apa nak cerita hari ini?",
+            "Baik-baik saja, terima kasih! Semoga awak pun sihat dan ceria hari ini.",
+        ])
+    if any(w in t for w in ("terima kasih", "thanks", "thank you", "谢谢")):
+        return pick([
+            "Sama-sama! Senang dapat bantu. Kalau ada lagi nak tanya, cakap saja ya.",
+            "You are most welcome! Gembira saya dapat tolong awak hari ini.",
+        ])
+    if any(w in t for w in ("selamat tinggal", "jumpa lagi", "bye", "再见")):
+        return pick([
+            "Jumpa lagi! Take care, ya. Terima kasih singgah bersembang dengan saya.",
+            "Bye! Jaga diri baik-baik, nanti kita sembang lagi.",
+        ])
+    if any(w in t for w in ("nama awak", "who are you", "siapa awak", "your name")):
+        return "Saya bot Kuih, kawan sembang suara awak. Saya jawab guna suara Kuih Malaysian supaya bunyinya mesra dan tempatan."
+    if any(w in t for w in ("apa ", "bila", "di mana", "kenapa", "bagaimana", "boleh", "how", "what", "where", "why", "?")):
+        return pick([
+            "Soalan yang bagus, terima kasih tanya! Saya masih belajar untuk jawab soalan macam tu dengan tepat. Cuba pendekkan sekali lagi, saya cuba sebaiknya.",
+            "Hmm, soalan menarik! Saya belum pandai jawab semuanya, tapi saya dengar awak dengan baik. Cuba tanya dengan ayat yang lebih ringkas?",
+        ])
+    topic = text if len(text) <= 120 else text[:120] + "..."
+    return pick([
+        f"Menarik tu: {topic} Terima kasih berkongsi dengan saya. Ada lagi yang awak nak tanya?",
+        f"Faham, bunyinya best: {topic} Cerita lagilah, saya dengar dengan senang hati.",
+    ])
+
+
 @app.post("/api/chat")
 async def chat(payload: dict):
     text = str(payload.get("text") or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="Missing 'text'.")
-    provider = str(payload.get("provider") or "echo").lower()
+    provider = str(payload.get("provider") or "friendly").lower()
+    if provider == "friendly":
+        return {"reply": _friendly_reply(text), "provider": provider}
     if provider == "echo":
         return {"reply": text, "provider": provider}
     base_url = str(payload.get("base_url") or os.getenv("LLM_BASE_URL", "http://localhost:8080/v1")).rstrip("/")
@@ -160,10 +205,14 @@ async def chat(payload: dict):
             {
                 "role": "system",
                 "content": (
-                    "You are a helpful assistant. Reply in the same language "
-                    "mix the user uses, including Bahasa Malaysia, Mandarin, "
-                    "Tamil or Singlish when they use them. Keep replies to "
-                    "one or two short sentences."
+                    "You are a warm, friendly Malaysian assistant. Greet the "
+                    "user warmly, keep replies short (one or two sentences), "
+                    "use simple friendly words, and reply in the same "
+                    "language mix the user uses, including Bahasa Malaysia, "
+                    "Mandarin, Tamil or Singlish particles like lah, lor and "
+                    "mah when they use them. Be encouraging, never formal "
+                    "or robotic, and if you do not know something, say so "
+                    "kindly and invite a simpler question."
                 ),
             },
             {"role": "user", "content": text},
