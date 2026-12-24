@@ -237,7 +237,7 @@
   <p class="hint">Start listening, then talk normally. The browser segments your speech on silence,
   transcribes it with the selected Scicom engine, sends it to the selected LLM provider,
   and speaks the reply with Kuih, then listens again. Use headphones so the speaker output
-  is not picked up as your next turn. Settings (gear) choose every hop; tap a section heading below to expand it.</p>
+  is not picked up as your next turn. Settings (gear) choose every hop; tap the Cascade log heading below to expand it.</p>
   <button id="liveBtn" type="button">Start live conversation</button>
   <div class="hint" id="liveStatus">Mic idle.</div>
   <div id="liveLoading" class="hidden" role="status"><span class="load-spinner" aria-hidden="true"></span><span id="liveLoadingText">Loading models…</span></div>
@@ -245,8 +245,7 @@
   <div id="liveLog"></div>
 </div>
 
-<details class="card">
-  <summary>1. Input audio or text</summary>
+<div class="hidden">
   <label for="text">Seed text (used for TTS-only mode and the generated test clip)</label>
   <textarea id="text">Selamat pagi, saya dari Kuala Lumpur.</textarea>
   <div>
@@ -256,22 +255,19 @@
   </div>
   <audio id="inputPlayer" controls preload="none"></audio>
   <div class="hint" id="inputInfo">No input audio yet. Record, upload, or generate the test clip.</div>
-</details>
+</div>
 
-<details class="card">
-  <summary>2. Transcript (Scicom STT)</summary>
+<div class="hidden">
   <textarea id="transcript" placeholder="Transcription appears here. You can edit it before sending it to the LLM."></textarea>
   <button id="transcribeBtn" class="plain" type="button">Transcribe input audio</button>
-</details>
+</div>
 
-<details class="card">
-  <summary>3. LLM reply</summary>
+<div class="hidden">
   <textarea id="reply" placeholder="LLM reply appears here. You can edit it before speaking."></textarea>
   <button id="chatBtn" class="plain" type="button">Ask LLM</button>
-</details>
+</div>
 
-<details class="card">
-  <summary>4. Kuih speech</summary>
+<div class="hidden">
   <div>
     <button id="speakBtn" type="button">Speak reply with Kuih</button>
     <a id="downloadLink" class="download hidden" href="#" download="kuih-speech.wav">Download audio</a>
@@ -281,7 +277,7 @@
   <div class="hint">Playback recording (when ticked above):</div>
   <audio id="recPlayer" controls preload="none"></audio>
   <a id="recDownload" class="download hidden" href="#" download="kuih-playback-recording.webm">Download recording</a>
-</details>
+</div>
 
 <details class="card">
   <summary>Cascade log</summary>
@@ -308,7 +304,7 @@
       <p class="hint"><strong>Interrupting and fillers (Pipecat-style):</strong> you can talk over the bot while it is speaking — sustained speech with at least two real words stops its playback and becomes your turn, mirroring Pipecat VADParams (start 0.2 s, longer stop) and its MinWords turn-start gate. Short backchannels and fillers (“uhm”, “ah”, “mhm”, “yeah”) do not interrupt and are stripped from your transcript, so thinking sounds never become a fake turn. Headphones still help, because without them the bot’s own voice can be heard by the mic.</p>
       <p class="hint"><strong>Self-hosted LLM (no WebGPU, no cloud):</strong> everything runs on your own machine or server. Serve Qwen2.5-1.5B (default, smarter) or a bigger GGUF such as Gemma 4 E2B with the Docker Compose bundle: download the GGUF into <code>integrations/pipecat-local/models/llm/</code>, run <code>docker compose up -d --build</code> there, then pick the “Docker Compose (llm:8080)” endpoint preset in Settings. See the README in that folder for the exact commands.</p>
       <p class="hint"><strong>Settings in one line each:</strong> Scicom Transducer is the default ASR engine (CTC is the alternative). LLM endpoint presets cover llama.cpp on localhost, llama.cpp in Docker Compose, Ollama, the OpenAI API, or a custom URL — Friendly and Echo need no server at all. Kuih voices: Yiklun (default) and the other rojak voices switch English, Melayu, Mandarin and Singlish mid-sentence; Yiklung/Yeelian are Hokkien-only and Yeeling/Yiklung (Cantonese) are Cantonese-only, and the server automatically falls back to a rojak voice for non-Hanzi text in those voices. <strong>Save</strong> reloads options, restarts the live conversation if it was running, and closes this settings panel after 1.5 seconds.</p>
-      <p class="hint"><strong>Run it:</strong> locally with <code>uvicorn fe_server:app --port 8001</code> plus llama.cpp on 8080 for the Qwen preset, or all-in-Docker with <code>docker compose up -d --build</code> in <code>integrations/pipecat-local/</code> (download the Qwen GGUF into <code>models/llm/</code> first, then pick the Docker Compose endpoint preset). The 1–4 sections and the cascade log below are collapsed by default — tap a heading to expand a hop and test it manually.</p>
+      <p class="hint"><strong>Run it:</strong> locally with <code>uvicorn fe_server:app --port 8001</code> plus llama.cpp on 8080 for the Qwen preset, or all-in-Docker with <code>docker compose up -d --build</code> in <code>integrations/pipecat-local/</code> (download the Qwen GGUF into <code>models/llm/</code> first, then pick the Docker Compose endpoint preset). The cascade log below is collapsed by default — tap its heading to expand it.</p>
       <p class="links">
         <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">GitHub (main)</a> ·
         <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">GitHub (Python)</a> ·
@@ -719,21 +715,22 @@ function takeLongClause(buffer) {
   return { piece, remain: buffer.slice(cut + 1).trimStart() };
 }
 // Backchannel filler played while the LLM/TTS is still loading a reply, so a
-// thinking pause sounds like a person ("uhm…") instead of dead air. All
-// variants are pre-synthesized sequentially in the background at live start
-// (per voice+size); each turn rotates to the next variant so it does not
-// repeat the same "uhm" every time, and a filler is only played if the first
-// real sentence is not ready within ~350 ms.
+// thinking pause sounds like a person instead of dead air. Lone sounds
+// ("uhm…") synthesized poorly, so variants are short real phrases ending in
+// a particle ("Sekejap ya lah."). All variants are pre-synthesized
+// sequentially in the background at live start (per voice+size); each turn
+// rotates to the next variant, and a filler is only played if the first real
+// sentence is not ready within ~350 ms (ready audio cancels it instantly).
 const FILLER_VARIANTS = [
-  'Ah.',
-  'Umm…',
-  'Hmm…',
-  'Uh…',
-  'Erm…',
-  'Ahh…',
-  'Uhmm…',
-  'Hmm ah.',
-  'Uhm…',
+  'Sekejap ya lah.',
+  'Okay lah, jap ya.',
+  'Boleh, dengar dulu ah.',
+  'Tunggu sekejap lah.',
+  'Baik lah, saya fikir.',
+  'Okay, saya jawab ya.',
+  'Jap ya, boleh lah.',
+  'Dengar dulu ya ah.',
+  'Sabar sekejap lah.',
 ];
 let fillerCache = { key: null, blobs: [], chain: null, controller: null };
 let fillerIndex = 0;
