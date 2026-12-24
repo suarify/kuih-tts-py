@@ -23,6 +23,9 @@
   #log { background: #16303d; color: #d9f2d5; padding: .8rem 1rem; border-radius: 12px; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; white-space: pre-wrap; min-height: 5rem; }
   .hint { font-size: .82rem; color: #5b6b72; margin-top: .2rem; }
   .stage { font-size: .78rem; font-weight: 800; letter-spacing: .06em; color: #265c36; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(22,48,61,.45); z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 1rem; }
+  .modal-box { width: min(760px, 100%); }
+  .live-user, .live-bot { white-space: pre-wrap; }
   .hidden { display: none; }
   #liveLog { max-height: 260px; overflow-y: auto; margin-top: .6rem; }
   .live-user, .live-bot { padding: .45rem .8rem; border-radius: 14px; margin: .45rem 0; max-width: 88%; }
@@ -33,9 +36,10 @@
 </head>
 <body>
 <h1>Kuih Pipecat cascade tester</h1>
-<p class="sub">Drop-downs choose every hop: ASR engine, LLM provider, Kuih voice and size. Run the full cascade or test one hop at a time.</p>
+<p class="sub">Live conversation first. Every pipeline choice lives behind the settings button.</p>
+<button id="settingsBtn" class="plain" type="button">⚙ Settings</button>
 
-<div class="card">
+<div class="card hidden" id="pipelineCard">
   <span class="stage">PIPELINE CHOICES</span>
   <div class="row">
     <div>
@@ -111,6 +115,23 @@
     <button id="runBtn" type="button">Run full cascade</button>
     <button id="stopBtn" class="plain" type="button">Stop</button>
   </div>
+  <button id="reloadOptionsBtn" class="plain" type="button">Reload options</button>
+  <div class="row">
+    <div>
+      <label for="llmPreset">LLM model preset (small, fast, local)</label>
+      <select id="llmPreset">
+        <option value="" selected>Custom / current fields below</option>
+        <option value="lfm|lfm2.5-350m">LFM2.5-350M Q4_K_M (default)</option>
+        <option value="custom|qwen2.5-0.5b-instruct">Qwen2.5-0.5B Instruct Q4_K_M</option>
+        <option value="custom|smollm2-360m-instruct">SmolLM2-360M Instruct Q8_0</option>
+      </select>
+      <div class="hint">Presets set the provider and model name fields. Serve the matching GGUF with llama.cpp --alias set to that model name.</div>
+    </div>
+    <div>
+      <label for="systemPrompt">LLM system prompt (LFM/custom providers)</label>
+      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian assistant. Greet the user warmly, keep replies short (one or two sentences), use simple friendly words, and reply in the same language mix the user uses, including Bahasa Malaysia, Mandarin, Tamil or Singlish particles like lah, lor and mah when they use them. Be encouraging, never formal or robotic, and if you do not know something, say so kindly and invite a simpler question.</textarea>
+    </div>
+  </div>
 </div>
 
 <div class="card">
@@ -123,7 +144,7 @@
   <div id="liveLog"></div>
 </div>
 
-<div class="card">
+<div class="card hidden">
   <span class="stage">1. INPUT AUDIO OR TEXT</span>
   <label for="text">Seed text (used for TTS-only mode and the generated test clip)</label>
   <textarea id="text">Selamat pagi, saya dari Kuala Lumpur.</textarea>
@@ -136,19 +157,19 @@
   <div class="hint" id="inputInfo">No input audio yet. Record, upload, or generate the test clip.</div>
 </div>
 
-<div class="card">
+<div class="card hidden">
   <span class="stage">2. TRANSCRIPT (SCICOM STT)</span>
   <textarea id="transcript" placeholder="Transcription appears here. You can edit it before sending it to the LLM."></textarea>
   <button id="transcribeBtn" class="plain" type="button">Transcribe input audio</button>
 </div>
 
-<div class="card">
+<div class="card hidden">
   <span class="stage">3. LLM REPLY</span>
   <textarea id="reply" placeholder="LLM reply appears here. You can edit it before speaking."></textarea>
   <button id="chatBtn" class="plain" type="button">Ask LLM</button>
 </div>
 
-<div class="card">
+<div class="card hidden">
   <span class="stage">4. KUIH SPEECH</span>
   <div>
     <button id="speakBtn" type="button">Speak reply with Kuih</button>
@@ -164,6 +185,16 @@
 <div class="card">
   <h3 style="margin-top:0">Cascade log</h3>
   <div id="log">Ready. Pick a mode, then Run full cascade.</div>
+</div>
+
+<div id="settingsModal" class="hidden modal-backdrop">
+  <div class="modal-box">
+    <div class="card" style="margin:0">
+      <button id="settingsClose" class="plain" type="button" style="float:right">×</button>
+      <span class="stage">SETTINGS</span>
+      <div id="settingsBox"></div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -343,6 +374,8 @@ async function chat(text) {
     model: $('llmModel').value, base_url: $('llmBase').value,
     api_key: $('llmKey').value || undefined,
   };
+  const sp = $('systemPrompt') ? $('systemPrompt').value.trim() : '';
+  if (sp) payload.system_prompt = sp;
   log('LLM: asking ' + payload.provider + ' (' + payload.model + ')...');
   const r = await fetch(base() + '/api/chat', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -435,7 +468,8 @@ let liveLastLoud = 0, liveStartedAt = 0;
 function liveBubble(kind, text) {
   const d = document.createElement('div');
   d.className = kind === 'user' ? 'live-user' : 'live-bot';
-  d.textContent = (kind === 'user' ? 'You: ' : 'Kuih bot: ') + text;
+  const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  d.textContent = (kind === 'user' ? 'You' : 'Kuih bot') + ' · ' + t + '\n' + text;
   const box = $('liveLog');
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
@@ -548,6 +582,33 @@ function stopLive() {
 }
 
 $('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else startLive(); });
+
+const pipelineCard = $('pipelineCard');
+const pipelineHome = document.createComment('pipeline-home');
+pipelineCard.parentNode.insertBefore(pipelineHome, pipelineCard);
+function openSettings() {
+  $('settingsModal').classList.remove('hidden');
+  $('settingsBox').appendChild(pipelineCard);
+  pipelineCard.classList.remove('hidden');
+}
+function closeSettings() {
+  pipelineCard.classList.add('hidden');
+  pipelineHome.parentNode.insertBefore(pipelineCard, pipelineHome.nextSibling);
+  $('settingsModal').classList.add('hidden');
+}
+$('settingsBtn').addEventListener('click', openSettings);
+$('settingsClose').addEventListener('click', closeSettings);
+$('settingsModal').addEventListener('click', (e) => { if (e.target.id === 'settingsModal') closeSettings(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSettings(); });
+$('reloadOptionsBtn').addEventListener('click', () => { loadOptions(); log('Settings reloaded options.'); });
+$('llmPreset').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (!v) return;
+  const parts = v.split('|');
+  $('provider').value = parts[0];
+  $('llmModel').value = parts[1];
+  log('LLM preset applied: ' + parts[1] + ' via ' + parts[0] + '. Serve that GGUF with llama.cpp --alias ' + parts[1] + '.');
+});
 
 loadOptions();
 </script>
