@@ -722,15 +722,15 @@ function takeLongClause(buffer) {
 // repeat the same "uhm" every time, and a filler is only played if the first
 // real sentence is not ready within ~350 ms.
 const FILLER_VARIANTS = [
-  'Uhm… sekejap ya lah.',
-  'Uhmm… okay lah, saya fikir jap.',
-  'Ah… boleh, dengar dulu ya.',
-  'Hmm… tunggu sekejap ah.',
-  'Erm… baik, saya jawab sekarang ya.',
-  'Uh… ya ya, sekejap leh.',
-  'Hmm ah… boleh boleh, tunggu ya.',
-  'Ahh… okay lah, jap saja ni mah.',
-  'Uhm ah… sekejap, dengar saya ya.',
+  'Ah.',
+  'Umm…',
+  'Hmm…',
+  'Uh…',
+  'Erm…',
+  'Ahh…',
+  'Uhmm…',
+  'Hmm ah.',
+  'Uhm…',
 ];
 let fillerCache = { key: null, blobs: [], chain: null, controller: null };
 let fillerIndex = 0;
@@ -805,17 +805,43 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
   playlistActive = true;
   try {
     if ($('recordPlayback').checked) await startPlaybackRecording();
+    // Prepare the first real sentence (LLM sentence + TTS) concurrently with
+    // any filler backchannel, so ready real audio cancels the filler at once
+    // instead of waiting for a filler sentence to finish.
+    let firstPrepReady = false, firstPrepDone = null, firstPrepError = null;
+    const firstPrepPromise = (async () => {
+      const s = await nextSentence();
+      if (!s) return null;
+      const b = await speakText(s, $('voice').value, $('size').value, $('format').value);
+      return { sentence: s, blob: b };
+    })().then((v) => { firstPrepDone = v; firstPrepReady = true; return v; })
+      .catch((e) => { firstPrepError = e; firstPrepReady = true; return null; });
     if ($('format').value !== 'pcm') {
       const fb = await getFillerBlob(350);
-      if (fb && !firstSentenceReady && !(aborter && aborter.signal.aborted)) {
+      if (fb && !firstPrepReady && !firstSentenceReady && !(aborter && aborter.signal.aborted)) {
         log('Live: filler backchannel while thinking…');
         setAvatarState('talking');
         liveBotSpeaking = true;
-        try { await playAudioBlob(fb); } catch (e) { /* filler is best-effort */ }
+        const fillerPlay = playAudioBlob(fb).catch(() => {});
+        const winner = await Promise.race([
+          fillerPlay.then(() => 'filler'),
+          firstPrepPromise.then(() => 'real'),
+        ]);
+        if (winner === 'real') {
+          stopCurrentSpeakSource();
+          await fillerPlay;
+          log('Live: real reply ready, backchannel cancelled.');
+        }
         liveBotSpeaking = false;
       }
     }
+    if (!firstPrepReady) await firstPrepPromise;
     let prefetch = null;
+    if (firstPrepDone) {
+      prefetch = { sentence: firstPrepDone.sentence, promise: Promise.resolve(firstPrepDone.blob) };
+    } else if (firstPrepError && !(aborter && aborter.signal.aborted)) {
+      log('TTS failed for the first sentence (' + firstPrepError.message + '), continuing with the next one.');
+    }
     while (true) {
       let sentence, blob;
       try {
@@ -990,6 +1016,7 @@ function interruptGate({ loudMs = 0, interimText = '' } = {}) {
   if (loudSecs < INTERRUPT_LOUD_SECS) return { interrupt: false, reason: 'too-brief' };
   if (lexicalWordCount(interimText) >= INTERRUPT_MIN_WORDS) return { interrupt: true, reason: 'min-words' };
   if (!String(interimText || '').trim() && loudSecs >= 0.6) return { interrupt: true, reason: 'loud-no-interim' };
+  if (loudSecs >= 1.2 && !isFillerOnly(interimText)) return { interrupt: true, reason: 'loud-sustained' };
   return { interrupt: false, reason: String(interimText || '').trim() ? 'filler-or-too-few-words' : 'awaiting-interim' };
 }
 window.__vadHelpersForTest = { lexicalWordCount, isFillerOnly, stripFillers, interruptGate, VAD_START_SECS, VAD_STOP_SECS, INTERRUPT_MIN_WORDS };
@@ -1169,7 +1196,7 @@ function liveTick() {
   }
   const startThreshold = Math.max(0.010, Math.min(0.025, liveNoise * 3));
   const stopThreshold = Math.max(0.008, Math.min(0.018, liveNoise * 2));
-  const interruptThreshold = Math.max(startThreshold * 1.5, 0.018);
+  const interruptThreshold = Math.max(startThreshold * 1.25, 0.014);
 
   if (liveRecording) {
     if (rms > stopThreshold) { liveLastLoud = now; liveLoudMs += 50; }
@@ -1203,7 +1230,7 @@ function liveTick() {
       liveInterruptLoudMs += 50;
       liveInterruptQuietMs = 0;
       liveLastLoud = now;
-      if (liveInterruptLoudMs >= 200 && now - liveInterimTimer > 400 && !liveInterimBusy) {
+      if (liveInterruptLoudMs >= 200 && now - liveInterimTimer > 300 && !liveInterimBusy) {
         liveInterimTimer = now;
         liveInterimTranscribe(liveGen);
       }
@@ -1211,7 +1238,12 @@ function liveTick() {
       if (gate.interrupt) confirmInterrupt(now, gate.reason);
     } else if (liveInterruptCandidate) {
       liveInterruptQuietMs += 50;
-      if (liveInterruptQuietMs >= 400) {
+      // Give a late interim transcript a chance to confirm the interrupt
+      // before discarding the candidate audio.
+      const lateGate = interruptGate({ loudMs: liveInterruptLoudMs, interimText: liveInterimText });
+      if (lateGate.interrupt) {
+        confirmInterrupt(now, lateGate.reason);
+      } else if (liveInterruptQuietMs >= 700) {
         log('Live: brief sound while the bot was busy ignored (backchannel/echo gate).');
         liveInterruptCandidate = false;
         liveInterruptLoudMs = 0;
