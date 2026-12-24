@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuih Pipecat WebGPU — pure in-browser voice bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Architects+Daughter&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+  body { font-family:'Patrick Hand',cursive,system-ui,sans-serif; margin:2rem auto; max-width:860px; padding:0 1rem; color:#16303d; background:linear-gradient(160deg,#FBE4DE,#F9F1E7 45%,#E9F1E6); min-height:100vh; }
+  h1 { font-family:'Anton',sans-serif; font-size:2.1rem; margin:0; text-transform:uppercase; letter-spacing:.02em; background:linear-gradient(180deg,#F28BA8 0%,#F6C445 34%,#8FD0A0 62%,#5FAE72 100%); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; }
+  .header-row { display:flex; align-items:center; gap:.7rem; flex-wrap:wrap; }
+  .card { background:#fffdf8; border:2px solid #16303d; border-radius:255px 15px 225px 15px/15px 225px 15px 255px; box-shadow:3px 4px 0 rgba(22,48,61,.18); padding:1rem 1.25rem; margin:1rem 0; }
+  .card h3, summary { font-family:'Architects Daughter',cursive; }
+  details.card > summary { font-size:1.15rem; font-weight:700; cursor:pointer; list-style:none; }
+  details.card > summary::-webkit-details-marker { display:none; }
+  details.card > summary::before { content:'▸ '; color:#265c36; }
+  details.card[open] > summary::before { content:'▾ '; }
+  label { display:block; font-weight:600; margin:.7rem 0 .25rem; font-size:.9rem; }
+  input[type=text], select, textarea { width:100%; box-sizing:border-box; padding:.5rem; border:2px solid #16303d; border-radius:18px 6px 15px 6px/6px 15px 6px 18px; font:inherit; background:#fffdf8; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:1rem; }
+  @media (max-width:560px){ .row{grid-template-columns:1fr;} }
+  button { font:inherit; font-weight:700; padding:.55rem 1.1rem; border-radius:999px; border:2px solid #16303d; background:#E05244; color:#fff; cursor:pointer; margin:.4rem .4rem .4rem 0; }
+  button:hover { background:#C93A2C; }
+  button:disabled { opacity:.45; cursor:default; }
+  button.plain { color:#16303d; background:#fff; }
+  .hint { font-size:.85rem; color:#5b6b72; margin-top:.2rem; }
+  .stage { font-size:.78rem; font-weight:800; letter-spacing:.06em; color:#265c36; }
+  .badge { display:inline-block; padding:.15rem .65rem; border:2px solid #16303d; border-radius:22px 7px 18px 7px/7px 18px 7px 22px; font-weight:700; font-size:.8rem; margin-right:.4rem; }
+  .badge-webgpu { background:#EDE9FF; color:#5B3DF0; }
+  .badge-kuih { background:#FFE9E5; color:#c93a2c; }
+  .bar { height:10px; background:#eee; border:2px solid #16303d; border-radius:99px; overflow:hidden; margin:.5rem 0; }
+  .bar > div { height:100%; width:0%; background:linear-gradient(90deg,#F28BA8,#F6C445,#5FAE72); transition:width .25s; }
+  #log { background:#16303d; color:#d9f2d5; padding:.8rem 1rem; border-radius:12px; font-family:ui-monospace,Consolas,monospace; font-size:.8rem; white-space:pre-wrap; min-height:4rem; max-height:240px; overflow-y:auto; }
+  .live-user,.live-bot { white-space:pre-wrap; padding:.45rem .8rem; border-radius:14px; margin:.45rem 0; max-width:88%; }
+  .live-user { background:#ffe9e5; margin-left:auto; text-align:right; }
+  .live-bot { background:#e7f4e7; margin-right:auto; }
+  #liveLog { max-height:320px; overflow-y:auto; margin-top:.6rem; }
+  .spinner { display:inline-block; width:18px; height:18px; border:3px solid #16303d; border-top-color:#E05244; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-3px; margin-right:.45rem; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .hidden { display:none; }
+  #kuihAvatar { text-align:center; margin:.4rem 0; }
+  #kuihAvatar svg { width:150px; max-width:50vw; height:auto; }
+  .lapis-body { transform-box:fill-box; transform-origin:50% 92%; }
+  .eye,.mouth,.layer,.arm-l,.arm-r { transform-box:fill-box; transform-origin:center; }
+  .state-idle .lapis-body { animation:fidget 3.2s ease-in-out infinite; }
+  @keyframes fidget { 0%,100%{transform:translateY(0) rotate(-1deg);} 25%{transform:translateY(-1.5px) rotate(1.2deg);} 50%{transform:translateY(0) rotate(-.6deg);} 75%{transform:translateY(-2px) rotate(.8deg);} }
+  .eye { animation:blink 4.6s infinite; }
+  @keyframes blink { 0%,92%,100%{transform:scaleY(1);} 95%{transform:scaleY(.1);} }
+  .state-listening .lapis-body { animation:listen 1.1s ease-in-out infinite; }
+  @keyframes listen { 0%,100%{transform:translateY(0) rotate(-2.5deg) scale(1);} 50%{transform:translateY(-3px) rotate(-2.5deg) scale(1.03);} }
+  .state-talking .lapis-body { animation:talk .45s ease-in-out infinite alternate; }
+  @keyframes talk { from{transform:translateY(0) scaleY(1);} to{transform:translateY(-2.5px) scaleY(1.04);} }
+  .state-talking .mouth { animation:mouth .16s ease-in-out infinite alternate; }
+  @keyframes mouth { from{transform:scaleY(.35);} to{transform:scaleY(1.6);} }
+  .state-idle .mouth-smile,.state-idle .mouth-open { display:none; }
+  .state-listening .mouth-flat,.state-listening .mouth-open { display:none; }
+  .state-talking .mouth-flat,.state-talking .mouth-smile { display:none; }
+</style>
+</head>
+<body>
+<div class="header-row">
+  <h1>Kuih WebGPU voice bot</h1>
+</div>
+<p class="hint" style="margin-top:.2rem">Pure in-browser version: WebGPU LLM + Whisper ASR + Kuih TTS. No server, no uploads — models download once into this browser and run locally.</p>
+<p><span class="badge badge-webgpu">⚡ WebGPU</span><span class="badge badge-kuih">Kuih TTS voice</span><span class="badge badge-webgpu" id="gpuBadge">checking GPU…</span></p>
+
+<div class="card">
+  <span class="stage">MODELS (download once, then cached in your browser)</span>
+  <div class="row">
+    <div>
+      <label for="llmModel">LLM (WebLLM / WebGPU)</label>
+      <select id="llmModel">
+        <option value="gemma4" selected>Gemma 4 E2B it — smarter, ~3.4 GB VRAM</option>
+        <option value="qwen3">Qwen3 1.7B — multilingual, ~2.0 GB VRAM</option>
+        <option value="gemma3">Gemma 3 1B it — lighter, ~0.7 GB VRAM</option>
+        <option value="qwen05">Qwen2.5 0.5B — fastest, weakest</option>
+      </select>
+      <div class="hint">q4f16/f32 variant is picked automatically from your GPU's shader-f16 support.</div>
+    </div>
+    <div>
+      <label for="voice">Kuih voice (1MB Fast)</label>
+      <select id="voice">
+        <option value="yiklun" selected>Yiklun (rojak)</option>
+        <option value="yeeling">Yeeling (rojak)</option>
+        <option value="yamini">Yamini (rojak)</option>
+        <option value="yogesh">Yogesh (rojak)</option>
+        <option value="yana">Yana (rojak)</option>
+        <option value="yazir">Yazir (rojak)</option>
+        <option value="yashini">Yashini (Tamil rojak)</option>
+        <option value="yogeshan">Yogeshan (Tamil rojak)</option>
+        <option value="yeelian">Yeelian (Hokkien)</option>
+        <option value="yiklung">Yiklung (Hokkien)</option>
+        <option value="yeelinghk">Yeeling (Cantonese)</option>
+        <option value="yiklunghk">Yiklung (Cantonese)</option>
+      </select>
+    </div>
+  </div>
+  <button id="loadBtn" type="button">Load models</button>
+  <div id="loadRow" class="hidden"><span class="spinner" aria-hidden="true"></span><span id="loadText">Loading…</span></div>
+  <div class="bar"><div id="loadBar"></div></div>
+  <div class="hint" id="loadStatus">Nothing loaded yet. First load downloads the models (needs internet once); after that it is fully offline from the browser cache.</div>
+  <label for="systemPrompt">System prompt</label>
+  <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian voice assistant. ALWAYS answer in natural Manglish. Never answer in formal English, formal Bahasa Melayu or Mandarin alone. Mix English and Bahasa Melayu in every reply and mix a few Malay words into every sentence (for example memang, sikit, boleh, pergi, hari ini, sangat, bersama), add a short Mandarin phrase now and then (好啊, 可以, 没问题, 谢谢), and end most sentences with a particle such as lah, leh, lor, mah, bah or ah, without forcing it when unnatural. Keep to one or two short spoken sentences. Examples: Q: How is the weather today? A: Hari ini panas sikit lah, but okay saja — 好啊, jangan lupa minum air banyak ya! Q: Apa khabar awak hari ini? A: Baik saja lor, thanks for asking — 好啊, jom sembang pasal rancangan hari ini? Be kind and encouraging, never argue, and if you do not know something, say so kindly and ask a simpler question. Only switch to a single language if the user explicitly asks for only that language.</textarea>
+</div>
+
+<div id="kuihAvatar" class="state-idle" aria-hidden="true">
+  <svg viewBox="0 0 200 150" role="img" aria-label="Animated kuih lapis mascot">
+    <circle cx="100" cy="26" r="10" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
+    <circle cx="100" cy="24" r="2.5" fill="#16303d"/>
+    <g class="lapis-body">
+      <path class="arm arm-l" d="M32,84 Q14,76 12,62" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
+      <path class="arm arm-r" d="M168,84 Q186,76 188,62" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
+      <path class="layer l1" d="M30,106 Q65,98 100,106 T170,106 L170,124 Q100,132 30,124 Z" fill="#F28BA8" stroke="#16303d" stroke-width="2"/>
+      <path class="layer l2" d="M30,86 Q65,78 100,86 T170,86 L170,106 Q100,114 30,106 Z" fill="#F6C445" stroke="#16303d" stroke-width="2"/>
+      <path class="layer l3" d="M30,66 Q65,58 100,66 T170,66 L170,88 Q100,96 30,88 Z" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
+      <path class="layer l4" d="M30,46 Q65,38 100,46 T170,46 L170,68 Q100,76 30,68 Z" fill="#5FAE72" stroke="#16303d" stroke-width="2"/>
+      <g class="eye"><ellipse cx="75" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle cx="75" cy="78" r="4" fill="#16303d"/></g>
+      <g class="eye"><ellipse cx="125" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle cx="125" cy="78" r="4" fill="#16303d"/></g>
+      <circle cx="56" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
+      <circle cx="144" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
+      <path class="mouth mouth-flat" d="M90,99 L110,99" fill="none" stroke="#16303d" stroke-width="2.5" stroke-linecap="round"/>
+      <path class="mouth mouth-smile" d="M87,93 Q100,106 113,93" fill="none" stroke="#16303d" stroke-width="2.5" stroke-linecap="round"/>
+      <ellipse class="mouth mouth-open" cx="100" cy="96" rx="11" ry="6" fill="#7A2E22"/>
+    </g>
+  </svg>
+</div>
+
+<div class="card">
+  <span class="stage">LIVE CONVERSATION (pure WebGPU, no server)</span>
+  <p class="hint">Load the models first, then talk normally. The browser segments your speech, transcribes it (Whisper), streams the reply from the WebGPU LLM, and speaks it with Kuih — sentence by sentence as it is generated. You can interrupt while it speaks (loud sustained speech stops playback). Use headphones.</p>
+  <button id="liveBtn" type="button" disabled>Start live conversation</button>
+  <div class="hint" id="liveStatus">Load the models first.</div>
+  <div style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
+  <div id="liveLog"></div>
+  <label for="askText">Or type a message (mic-less test)</label>
+  <div style="display:flex;gap:.5rem;align-items:flex-end">
+    <input type="text" id="askText" placeholder="Type something..." style="flex:1">
+    <button id="askBtn" type="button" disabled>Ask</button>
+  </div>
+  <audio id="player" controls preload="none" style="width:100%;margin-top:.6rem"></audio>
+</div>
+
+<details class="card">
+  <summary>Log</summary>
+  <div id="log">Ready. Load models to begin.</div>
+</details>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+function log(msg) { logEl.textContent += '\n' + msg; logEl.scrollTop = logEl.scrollHeight; }
+function setStatus(t) { $('liveStatus').textContent = t; }
+function setAvatar(state) {
+  const el = $('kuihAvatar');
+  el.classList.remove('state-idle', 'state-listening', 'state-talking');
+  el.classList.add('state-' + state);
+}
+function setLoad(pct, text) {
+  if (pct !== null && pct !== undefined) $('loadBar').style.width = Math.round(Math.max(0, Math.min(1, pct)) * 100) + '%';
+  if (text) { $('loadText').textContent = text; $('loadStatus').textContent = text; }
+}
+function bubble(kind, text) {
+  const d = document.createElement('div');
+  d.className = kind === 'user' ? 'live-user' : 'live-bot';
+  const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  d.dataset.prefix = (kind === 'user' ? 'You' : 'Kuih bot') + ' · ' + t + '\n';
+  d.textContent = d.dataset.prefix + text;
+  const box = $('liveLog');
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+  return d;
+}
+
+// --- WebGPU probe ---
+(async () => {
+  try {
+    if (!navigator.gpu) { $('gpuBadge').textContent = 'WebGPU unavailable in this browser'; return; }
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) { $('gpuBadge').textContent = 'no WebGPU adapter'; return; }
+    let info = '';
+    try {
+      const i = await adapter.requestAdapterInfo();
+      info = i.description || i.device || '';
+    } catch (e) {}
+    $('gpuBadge').textContent = 'WebGPU ready' + (info ? ': ' + info.slice(0, 48) : '');
+  } catch (e) {
+    $('gpuBadge').textContent = 'WebGPU probe failed';
+  }
+})();
+
+// --- Model loading ---
+let llmEngine = null, asrPipe = null, ttsInst = null, modelsReady = false;
+
+async function loadAllModels() {
+  const btn = $('loadBtn');
+  btn.disabled = true;
+  $('loadRow').classList.remove('hidden');
+  try {
+    if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (needs recent Chrome/Edge with a GPU).');
+    const MODELS = {
+      gemma4: { label: 'Gemma 4 E2B', f16: 'gemma-4-E2B-it-q4f16_1-MLC', f32: 'gemma-4-E2B-it-q4f32_1-MLC' },
+      qwen3: { label: 'Qwen3 1.7B', f16: 'Qwen3-1.7B-q4f16_1-MLC', f32: 'Qwen3-1.7B-q4f32_1-MLC' },
+      gemma3: { label: 'Gemma 3 1B', f16: 'gemma3-1b-it-q4f16_1-MLC', f32: null },
+      qwen05: { label: 'Qwen2.5 0.5B', f16: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-0.5B-Instruct-q4f32_1-MLC' },
+    };
+    const catalog = MODELS[$('llmModel').value] || MODELS.gemma4;
+    let hasF16 = false;
+    try {
+      const adapter = await navigator.gpu.requestAdapter();
+      hasF16 = !!adapter?.features?.has('shader-f16');
+    } catch (e) {}
+    const order = (hasF16 ? [catalog.f16, catalog.f32] : [catalog.f32, catalog.f16]).filter(Boolean);
+    log('LLM: loading ' + catalog.label + ' (shader-f16: ' + hasF16 + ', trying ' + order.join(' then ') + ')…');
+    const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+    let lastErr = null;
+    for (const modelId of order) {
+      setLoad(0.02, 'Loading LLM ' + modelId + ' (first load downloads it, can be minutes)…');
+      try {
+        llmEngine = await webllm.CreateMLCEngine(modelId, {
+          initProgressCallback: (p) => setLoad(0.03 + 0.55 * (p.progress || 0), p.text || 'Loading LLM…'),
+        });
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        log('LLM variant ' + modelId + ' failed (' + e.message + '), trying next…');
+      }
+    }
+    if (!llmEngine) throw lastErr || new Error('LLM load failed');
+    log('LLM ready.');
+    // Compile generation shaders now (first real reply would otherwise pay
+    // tens of seconds for it on some GPUs).
+    setLoad(0.60, 'Warming up LLM generation (compiling shaders, can take a minute)…');
+    try {
+      await llmEngine.chat.completions.create({
+        messages: [{ role: 'user', content: 'Hi' }], max_tokens: 8, temperature: 0,
+      });
+      log('LLM generation warmed up.');
+    } catch (e) {
+      log('LLM warmup generation failed (non-fatal): ' + e.message);
+    }
+
+    setLoad(0.62, 'Loading ASR (Whisper-base ONNX, WebGPU with WASM fallback)…');
+    const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/+esm');
+    try {
+      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { device: 'webgpu', dtype: 'fp32' });
+      log('ASR ready (WebGPU).');
+    } catch (e) {
+      log('ASR WebGPU failed (' + e.message + '), retrying on WASM…');
+      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { device: 'wasm', dtype: 'q8' });
+      log('ASR ready (WASM).');
+    }
+
+    setLoad(0.85, 'Loading Kuih voice ' + $('voice').value + ' (1MB Fast)…');
+    const kuih = await import('https://cdn.jsdelivr.net/gh/suarify/kuih-tts@main/src/index.js');
+    ttsInst = await kuih.loadTTS({
+      voice: $('voice').value, size: 'fast', provider: 'webgpu',
+      progressCallback: (loaded, total) => { if (total) setLoad(0.85 + 0.13 * (loaded / total), 'Loading Kuih voice… ' + Math.round(loaded / 1024) + ' KB'); },
+    });
+    log('Kuih ready (provider: ' + ttsInst.provider + ').');
+
+    setLoad(1, 'All models ready. Press Start live conversation.');
+    modelsReady = true;
+    $('liveBtn').disabled = false;
+    $('askBtn').disabled = false;
+    setStatus('Models ready. Press Start, or type a message below.');
+    setAvatar('idle');
+  } catch (e) {
+    log('Model load failed: ' + e.message);
+    setLoad(null, 'Load failed: ' + e.message);
+    setStatus('Model load failed — see log. Try the lighter Gemma 3 1B model, or a browser with WebGPU enabled.');
+  } finally {
+    btn.disabled = false;
+    $('loadRow').classList.add('hidden');
+  }
+}
+$('loadBtn').addEventListener('click', loadAllModels);
+
+// --- Audio playback (gapless, faded) ---
+let actx = null, currentSource = null, currentWaiter = null;
+function ensureCtx() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  return actx;
+}
+async function unlockAudio() {
+  try {
+    const ctx = ensureCtx();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * 0.05)), ctx.sampleRate);
+    src.connect(ctx.destination);
+    src.start();
+  } catch (e) {}
+}
+function stopPlayback() {
+  if (currentSource) { try { currentSource.stop(); } catch (e) {} currentSource = null; }
+  if (currentWaiter) { const w = currentWaiter; currentWaiter = null; w(); }
+}
+function samplesToBuffer(samples, sampleRate) {
+  const ctx = ensureCtx();
+  const buf = ctx.createBuffer(1, samples.length, sampleRate);
+  buf.copyToChannel(samples, 0);
+  return buf;
+}
+function playBuffer(audio) {
+  const ctx = ensureCtx();
+  return new Promise((resolve) => {
+    const src = ctx.createBufferSource();
+    src.buffer = audio;
+    const gain = ctx.createGain();
+    const t0 = ctx.currentTime;
+    const fade = Math.min(0.005, audio.duration / 4);
+    gain.gain.setValueAtTime(0, t0);
+    gain.gain.linearRampToValueAtTime(1, t0 + fade);
+    gain.gain.setValueAtTime(1, Math.max(t0 + fade, t0 + audio.duration - fade));
+    gain.gain.linearRampToValueAtTime(0, t0 + audio.duration);
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    currentSource = src;
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (currentSource === src) currentSource = null;
+      if (currentWaiter === done) currentWaiter = null;
+      resolve();
+    };
+    currentWaiter = done;
+    src.onended = done;
+    setTimeout(done, Math.ceil(audio.duration * 1000) + 5000);
+    src.start();
+  });
+}
+
+// --- Sentence splitting (terminator or comma clause >= 24 chars) ---
+function splitSentences(buffer, flush) {
+  const parts = [];
+  const re = /[^.!?。！？]+[.!?。！？]+["']?\s*/g;
+  let m, last = 0;
+  while ((m = re.exec(buffer)) !== null) {
+    const s = m[0].trim();
+    if (s) parts.push(s);
+    last = re.lastIndex;
+  }
+  let remain = buffer.slice(last);
+  if (flush && remain.trim()) { parts.push(remain.trim()); remain = ''; }
+  return { sentences: parts, remain };
+}
+function takeClause(buffer) {
+  if (String(buffer || '').trim().length < 24) return null;
+  const cut = Math.max(buffer.lastIndexOf(', '), buffer.lastIndexOf('，'), buffer.lastIndexOf(' — '));
+  if (cut <= 12) return null;
+  const piece = buffer.slice(0, cut + 1).trim();
+  if (!piece) return null;
+  return { piece, remain: buffer.slice(cut + 1).trimStart() };
+}
+
+// --- LLM streaming -> sentence synth -> playback (pipelined) ---
+let history = [];
+let generationId = 0;
+let speaking = false;
+
+async function synthSentence(text) {
+  const { audio, sampleRate } = await ttsInst.speak(text);
+  return samplesToBuffer(audio, sampleRate);
+}
+
+async function askAndSpeak(userText, bubbleEl) {
+  const myGen = ++generationId;
+  const messages = [
+    { role: 'system', content: $('systemPrompt').value.trim() },
+    ...history.slice(-6),
+    { role: 'user', content: userText },
+  ];
+  const queue = [];
+  let notify = null, streamDone = false, buffer = '', fullReply = '';
+  const wake = () => { if (notify) { const n = notify; notify = null; n(); } };
+  const nextSentence = async () => {
+    while (!queue.length && !streamDone) await new Promise((res) => { notify = res; });
+    return queue.shift();
+  };
+  const t0 = performance.now();
+  let loggedFirst = false;
+  const producer = (async () => {
+    try {
+      const chunks = await llmEngine.chat.completions.create({
+        messages, stream: true, temperature: 0.7, top_p: 0.9, max_tokens: 220,
+      });
+      for await (const chunk of chunks) {
+        if (myGen !== generationId) break;
+        const delta = chunk.choices?.[0]?.delta?.content || '';
+        if (!delta) continue;
+        if (!loggedFirst) { loggedFirst = true; log('Streaming: LLM first tokens in ' + Math.round(performance.now() - t0) + ' ms'); }
+        fullReply += delta;
+        if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + fullReply;
+        const split = splitSentences(buffer + delta, false);
+        buffer = split.remain;
+        for (const s of split.sentences) { queue.push(s); wake(); }
+        const clause = takeClause(buffer);
+        if (clause) { buffer = clause.remain; queue.push(clause.piece); wake(); }
+      }
+      const fin = splitSentences(buffer, true);
+      for (const s of fin.sentences) queue.push(s);
+      return fullReply;
+    } finally {
+      streamDone = true;
+      wake();
+    }
+  })();
+  speaking = true;
+  let prefetch = null, loggedAudio = false;
+  try {
+    while (true) {
+      let sentence, audioBuf;
+      try {
+        if (prefetch) {
+          const item = await prefetch.promise;
+          prefetch = null;
+          if (!item) continue;
+          sentence = item.sentence;
+          audioBuf = item.buffer;
+        } else {
+          sentence = await nextSentence();
+          if (!sentence) break;
+          audioBuf = await synthSentence(sentence);
+        }
+      } catch (e) {
+        if (myGen !== generationId) break;
+        log('TTS failed for a sentence (' + e.message + '), continuing.');
+        continue;
+      }
+      if (queue.length && !prefetch) {
+        const ns = queue.shift();
+        prefetch = { promise: synthSentence(ns).then((b) => ({ sentence: ns, buffer: b })).catch((e) => { log('Prefetch TTS failed (' + e.message + ')'); return null; }) };
+      }
+      setAvatar('talking');
+      if (!loggedAudio) { loggedAudio = true; log('Streaming: first audio playing after ' + Math.round(performance.now() - t0) + ' ms'); }
+      try { await playBuffer(audioBuf); } catch (e) { log('Playback error: ' + e.message); break; }
+      if (myGen !== generationId) break;
+    }
+  } finally {
+    speaking = false;
+    if (myGen === generationId) setAvatar(liveActive ? 'listening' : 'idle');
+  }
+  let reply = fullReply;
+  try { reply = (await producer) || fullReply; } catch (e) { /* interrupted */ }
+  if (reply && myGen === generationId) {
+    history.push({ role: 'user', content: userText }, { role: 'assistant', content: reply });
+    history = history.slice(-6);
+  }
+  return reply;
+}
+
+$('askBtn').addEventListener('click', async () => {
+  const text = $('askText').value.trim();
+  if (!text || !modelsReady) return;
+  $('askText').value = '';
+  bubble('user', text);
+  setAvatar('listening');
+  const botEl = bubble('bot', '');
+  await askAndSpeak(text, botEl);
+  if (liveActive) setStatus('Listening... speak now');
+});
+
+// --- ASR (Whisper ONNX) ---
+function resample16k(samples, fromRate) {
+  if (fromRate === 16000) return samples;
+  const ratio = fromRate / 16000;
+  const outLen = Math.floor(samples.length / ratio);
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const i0 = Math.floor(pos), i1 = Math.min(samples.length - 1, i0 + 1);
+    const frac = pos - i0;
+    out[i] = samples[i0] * (1 - frac) + samples[i1] * frac;
+  }
+  return out;
+}
+async function transcribeSamples(samples48k, rate) {
+  const audio16 = resample16k(samples48k, rate);
+  const peak = Math.max(...audio16.map(Math.abs), 0);
+  const norm = peak > 0 && peak < 0.9 ? audio16.map((v) => v * (0.9 / peak)) : audio16;
+  const out = await asrPipe(norm, { language: 'malay', task: 'transcribe', chunk_length_s: 20, stride_length_s: 5 });
+  return (out?.text || '').trim();
+}
+
+// --- Live capture + VAD (segmented, with talk-over interrupt) ---
+let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liveAnalyser = null, liveProc = null;
+let livePcm = [], livePreRoll = [], livePreRollSamples = 0, liveRecording = false;
+let liveTimer = null, liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005, liveLoudMs = 0, liveStartCandMs = 0;
+let interruptCand = false, interruptLoudMs = 0, interruptQuietMs = 0;
+const FILLER_ONLY = new Set(['uh', 'uhm', 'umm', 'hmm', 'hm', 'ah', 'eh', 'er', 'err', 'mhm', 'mm', 'uh-huh', 'yeah', 'yep', 'yup']);
+
+function setLiveStatus(t) {
+  $('liveStatus').textContent = t;
+  if (t.startsWith('Listening') || t.startsWith('Hearing') || t.startsWith('Transcribing') || t.startsWith('Thinking') || t.startsWith('Interrupting')) setAvatar('listening');
+  else if (t.startsWith('Stopped') || t.startsWith('Mic idle') || t.startsWith('Models ready')) setAvatar('idle');
+}
+
+async function processSamples(samples, rate) {
+  if (liveBusy) return;
+  liveBusy = true;
+  setLiveStatus('Transcribing your speech...');
+  try {
+    const heardRaw = await transcribeSamples(samples, rate);
+    log('STT heard: ' + heardRaw);
+    const words = heardRaw.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter(Boolean);
+    const lexical = words.filter((w) => !FILLER_ONLY.has(w));
+    if (!heardRaw) { log('Live: empty transcription, listening again.'); return; }
+    if (words.length && !lexical.length) { log('Live: filler only, listening again.'); return; }
+    bubble('user', heardRaw);
+    setLiveStatus('Thinking and speaking (streaming)...');
+    const botEl = bubble('bot', '');
+    const cleanUser = lexical.join(' ') || heardRaw;
+    history.push({ role: 'user', content: cleanUser });
+    const reply = await askAndSpeak(cleanUser, botEl);
+    if (reply) log('Live: reply played. Listening again...');
+  } catch (e) {
+    log('Live error: ' + e.message);
+  } finally {
+    liveBusy = false;
+    if (liveActive) setLiveStatus('Listening... speak now');
+  }
+}
+
+function finishSegment() {
+  if (!liveRecording) return;
+  liveRecording = false;
+  if (!liveActive) { livePcm = []; return; }
+  const total = livePcm.reduce((a, c) => a + c.length, 0);
+  const merged = new Float32Array(total);
+  let off = 0;
+  for (const c of livePcm) { merged.set(c, off); off += c.length; }
+  livePcm = [];
+  if (merged.length) processSamples(merged, liveCtx.sampleRate).catch((e) => log('Live encode error: ' + e.message));
+}
+
+function confirmInterrupt(now) {
+  interruptCand = false;
+  liveRecording = true;
+  liveStartedAt = now - interruptLoudMs;
+  liveLastLoud = now;
+  liveLoudMs = interruptLoudMs;
+  interruptLoudMs = 0;
+  generationId++;
+  try { llmEngine?.interruptGenerate?.(); } catch (e) {}
+  stopPlayback();
+  speaking = false;
+  setLiveStatus('Interrupting — hearing you, keep talking');
+  log('Live: you interrupted the bot. Listening to you...');
+}
+
+function liveTick() {
+  if (!liveActive || !liveAnalyser) return;
+  const data = new Float32Array(liveAnalyser.fftSize);
+  liveAnalyser.getFloatTimeDomainData(data);
+  let sum = 0;
+  for (const v of data) sum += v * v;
+  const rms = Math.sqrt(sum / data.length);
+  const meter = $('liveLevel');
+  if (meter) meter.style.width = Math.min(100, rms * 400) + '%';
+  const now = performance.now();
+  const botSpeaking = speaking;
+  if (!liveRecording && !liveBusy && !botSpeaking) {
+    liveNoise = Math.min(0.02, Math.max(0.003, liveNoise * 0.98 + rms * 0.02));
+  }
+  const startThreshold = Math.max(0.010, Math.min(0.025, liveNoise * 3));
+  const stopThreshold = Math.max(0.008, Math.min(0.018, liveNoise * 2));
+  const interruptThreshold = Math.max(startThreshold * 1.25, 0.014);
+
+  if (liveRecording) {
+    if (rms > stopThreshold) { liveLastLoud = now; liveLoudMs += 50; }
+    if (now - liveLastLoud > 750 && now - liveStartedAt > 400) {
+      if (liveLoudMs < 150) { livePcm = []; liveRecording = false; return; }
+      finishSegment();
+    }
+    return;
+  }
+  if (botSpeaking || liveBusy) {
+    if (rms > interruptThreshold) {
+      if (!interruptCand) {
+        interruptCand = true;
+        interruptLoudMs = 0;
+        interruptQuietMs = 0;
+        livePcm = livePreRoll.slice();
+        setLiveStatus('Hearing you... keep talking');
+      }
+      interruptLoudMs += 50;
+      interruptQuietMs = 0;
+      liveLastLoud = now;
+      if (interruptLoudMs >= 700) confirmInterrupt(now);
+    } else if (interruptCand) {
+      interruptQuietMs += 50;
+      if (interruptQuietMs >= 700) {
+        interruptCand = false;
+        interruptLoudMs = 0;
+        livePcm = [];
+      }
+    }
+    return;
+  }
+  if (rms > startThreshold) {
+    liveStartCandMs += 50;
+    if (liveStartCandMs >= 200) {
+      livePcm = livePreRoll.slice();
+      liveRecording = true;
+      liveStartedAt = now - liveStartCandMs;
+      liveLastLoud = now;
+      liveLoudMs = liveStartCandMs;
+      liveStartCandMs = 0;
+      setLiveStatus('Hearing you... keep talking, pause when done');
+    }
+  } else {
+    liveStartCandMs = 0;
+  }
+}
+
+async function startLive() {
+  if (!modelsReady || liveActive) return;
+  unlockAudio();
+  try {
+    liveStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+  } catch (e) {
+    log('Microphone failed: ' + e.message);
+    return;
+  }
+  liveCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await liveCtx.resume();
+  const src = liveCtx.createMediaStreamSource(liveStream);
+  liveAnalyser = liveCtx.createAnalyser();
+  liveAnalyser.fftSize = 512;
+  src.connect(liveAnalyser);
+  livePreRoll = []; livePreRollSamples = 0; livePcm = [];
+  const proc = liveCtx.createScriptProcessor(4096, 1, 1);
+  const mute = liveCtx.createGain();
+  mute.gain.value = 0;
+  src.connect(proc);
+  proc.connect(mute);
+  mute.connect(liveCtx.destination);
+  proc.onaudioprocess = (e) => {
+    if (!liveActive) return;
+    const copy = new Float32Array(e.inputBuffer.getChannelData(0));
+    if (liveRecording || interruptCand) {
+      livePcm.push(copy);
+    } else {
+      livePreRoll.push(copy);
+      livePreRollSamples += copy.length;
+      const cap = Math.round(liveCtx.sampleRate * 0.5);
+      while (livePreRollSamples > cap && livePreRoll.length) livePreRollSamples -= livePreRoll.shift().length;
+    }
+  };
+  liveProc = proc;
+  liveActive = true;
+  history = [];
+  liveTimer = setInterval(liveTick, 50);
+  $('liveBtn').textContent = 'Stop live conversation';
+  setLiveStatus('Listening... speak now (use headphones)');
+  bubble('bot', 'Listening. Speak now, then pause and I will reply.');
+  log('Live conversation started (pure WebGPU).');
+}
+
+function stopLive() {
+  liveActive = false;
+  generationId++;
+  try { llmEngine?.interruptGenerate?.(); } catch (e) {}
+  stopPlayback();
+  speaking = false;
+  if (liveTimer) clearInterval(liveTimer);
+  liveTimer = null;
+  liveRecording = false;
+  interruptCand = false;
+  livePcm = [];
+  if (liveProc) { try { liveProc.disconnect(); } catch (e) {} liveProc = null; }
+  if (liveStream) liveStream.getTracks().forEach((t) => t.stop());
+  if (liveCtx) liveCtx.close();
+  liveStream = null; liveCtx = null; liveAnalyser = null;
+  $('liveBtn').textContent = 'Start live conversation';
+  setLiveStatus('Stopped.');
+  const m = $('liveLevel');
+  if (m) m.style.width = '0%';
+  log('Live conversation stopped.');
+}
+$('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else startLive(); });
+
+window.__webgpuTest = {
+  transcribeSamples,
+  ask: (text) => askAndSpeak(text, bubble('bot', '')),
+  getState: () => ({ modelsReady, speaking, liveActive, llm: llmEngine ? 'loaded' : null, asr: asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
+};
+</script>
+</body>
+</html>
