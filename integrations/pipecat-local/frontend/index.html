@@ -715,13 +715,15 @@ function takeLongClause(buffer) {
   if (!piece) return null;
   return { piece, remain: buffer.slice(cut + 1).trimStart() };
 }
-// Backchannel filler played while the LLM/TTS is still loading a reply, so a
+// Backchannel filler (currently OFF via FILLER_ENABLED below) played while
+// the LLM/TTS is still loading a reply, so a
 // thinking pause sounds like a person acknowledging you instead of dead air.
 // Variants are simple short acknowledgements ("Um, got it."). All variants
 // are pre-synthesized
 // sequentially in the background at live start (per voice+size); each turn
 // rotates to the next variant, and a filler is only played if the first real
 // sentence is not ready within ~350 ms (ready audio cancels it instantly).
+const FILLER_ENABLED = false;
 const FILLER_VARIANTS = [
   'Um, got it.',
   'Got it.',
@@ -757,11 +759,13 @@ function ensureFillerClip(i) {
 // live start competes with the LLM/TTS for CPU and makes early turns slow.
 // Remaining variants are synthesized lazily, one ahead of rotation.
 function prefetchFillerClips() {
+  if (!FILLER_ENABLED) return Promise.resolve(fillerCache.blobs);
   const p0 = ensureFillerClip(0);
   ensureFillerClip(1);
   return p0;
 }
 async function getFillerBlob(timeoutMs) {
+  if (!FILLER_ENABLED) return null;
   prefetchFillerClips();
   const findReady = () => {
     for (let k = 0; k < FILLER_VARIANTS.length; k++) {
