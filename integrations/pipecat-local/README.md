@@ -181,10 +181,11 @@ llama-server -m models/llm/gemma-3-270m-it-Q8_0.gguf --port 8080 --alias gemma-3
 
 Qwen3-0.6B was considered and left out: its only published GGUF in the
 official repo is Q8_0 at 639 MB, over the 500 MB budget. The default
-system prompt in the tester and in `pipecat_app.py` asks the model to
-answer in Singlish and Manglish style, switching between English,
-Melayu and Mandarin, short and friendly. Edit it in Settings before
-testing a preset.
+system prompt in the tester, the tester server fallback, and
+`pipecat_app.py` asks the model to always answer in natural Manglish:
+English and Bahasa Melayu mixed in every reply, a little Mandarin now
+and then, and light particles such as lah, leh, lor, mah, bah or ah.
+Edit it in Settings before testing a preset.
 
 ## Bundle everything with Docker Compose
 
@@ -215,6 +216,20 @@ frontend fills that into the LLM base URL field automatically, so the
 browser talks to the bot and the bot talks to the LLM service by its
 Compose DNS name. Swap the GGUF file and `LLM_MODEL` together to try
 Gemma 3 270M or LFM2.5-350M instead (see the preset table above).
+
+Everything is self-hosted: no WebGPU and no cloud LLM are needed. To
+serve a bigger GGUF (for example Gemma 4 E2B, a multi-GB download with
+smarter but slower replies), put that GGUF in `models/llm/` and point
+Compose at it with two environment variables, then in the tester pick
+the matching model preset and the “Docker Compose (llm:8080)” endpoint:
+
+```bash
+# example only: use a real Gemma 4 E2B GGUF filename you downloaded
+LLM_MODEL_FILE=gemma-4-e2b-it-Q4_K_M.gguf LLM_ALIAS=gemma-4-e2b-it \
+  docker compose up -d --build
+```
+
+With no variables set, Compose serves the Qwen2.5-0.5B default above.
 
 Verify the stack from the host:
 

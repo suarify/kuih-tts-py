@@ -191,13 +191,13 @@
         <option value="custom|qwen2.5-0.5b-instruct" selected>Qwen2.5-0.5B Instruct Q4_K_M (default)</option>
         <option value="custom|smollm2-360m-instruct">SmolLM2-360M Instruct Q8_0</option>
         <option value="custom|gemma-3-270m-it">Gemma 3 270M it Q8_0 (292 MB)</option>
-        <option value="custom|gemma-4-e2b-it">Gemma 4 E2B it via llama.cpp (multi-GB, smarter, slower)</option>
+        <option value="custom|gemma-4-e2b-it">Gemma 4 E2B it (self-hosted, multi-GB)</option>
       </select>
       <div class="hint">Presets set provider, model, and the llama.cpp endpoint below. Serve the matching GGUF with llama.cpp --alias set to that model name. In Docker Compose, switch LLM endpoint to “Docker Compose (llm:8080)”.</div>
     </div>
     <div id="systemPromptWrap">
       <label for="systemPrompt">LLM system prompt (LFM/custom providers)</label>
-      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian assistant. Reply briefly in one or two short sentences, in the same language and style as the user. If the user writes Singlish or Manglish, reply in Singlish or Manglish too. Use simple clear words, be kind and encouraging, and never argue. If you do not know something, say so kindly and ask a simpler question.</textarea>
+      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian voice assistant. ALWAYS answer in natural Manglish. Never answer in formal English, formal Bahasa Melayu or Mandarin alone. Mix English and Bahasa Melayu in every reply, add a short Mandarin phrase now and then (好啊, 可以, 没问题, 谢谢), and end sentences naturally with lah, leh, lor, mah, bah or ah sometimes, without overusing them. Keep to one or two short spoken sentences. Examples: Q: Where is good chicken rice in KL? A: KL chicken rice memang sedap lah, pergi yang famous dekat Jalan Tunku tu, 可以去试试 ah! Q: Apa khabar awak hari ini? A: Baik saja lor, thanks for asking — 好啊, jom sembang pasal makan? Be kind and encouraging, never argue, and if you do not know something, say so kindly and ask a simpler question. Only switch to a single language if the user explicitly asks for only that language.</textarea>
     </div>
   </div>
 </div>
@@ -300,7 +300,7 @@
       <h3 style="margin:.4rem 0 .2rem">Kuih Pipecat voice bot tester</h3>
       <p class="hint" style="margin-top:0">Talk normally and the bot listens, transcribes with Scicom STT, thinks with the selected LLM, and speaks back with Kuih — then listens again. Use headphones so speaker output is not picked up as your next turn. The kuih lapis above the live box shows the state: flat mouth when idle, smile while listening, open mouth while talking. Click the kuih to start the conversation (and it smiles back).</p>
       <p class="hint"><strong>Interrupting and fillers (Pipecat-style):</strong> you can talk over the bot while it is speaking — sustained speech with at least two real words stops its playback and becomes your turn, mirroring Pipecat VADParams (start 0.2 s, longer stop) and its MinWords turn-start gate. Short backchannels and fillers (“uhm”, “ah”, “mhm”, “yeah”) do not interrupt and are stripped from your transcript, so thinking sounds never become a fake turn. Headphones still help, because without them the bot’s own voice can be heard by the mic.</p>
-      <p class="hint"><strong>About Gemma 4 E2B / WebGPU:</strong> Gemma 4 E2B (2.3B effective params, 5.1B with embeddings, text/image/audio) is much smarter than the 0.5B default and does run in-browser with WebGPU, but it is a multi-GB download with slower tokens — poor value here, where the tester is already server-based and latency matters more than raw quality. Keep Qwen2.5-0.5B for speed; pick the Gemma 4 E2B preset only when you serve that GGUF yourself with llama.cpp and want better answers.</p>
+      <p class="hint"><strong>Self-hosted LLM (no WebGPU, no cloud):</strong> everything runs on your own machine or server. Serve Qwen2.5-0.5B (default, fast) or a bigger GGUF such as Gemma 4 E2B with the Docker Compose bundle: download the GGUF into <code>integrations/pipecat-local/models/llm/</code>, run <code>docker compose up -d --build</code> there, then pick the “Docker Compose (llm:8080)” endpoint preset in Settings. See the README in that folder for the exact commands.</p>
       <p class="hint"><strong>Settings in one line each:</strong> Scicom Transducer is the default ASR engine (CTC is the alternative). LLM endpoint presets cover llama.cpp on localhost, llama.cpp in Docker Compose, Ollama, the OpenAI API, or a custom URL — Friendly and Echo need no server at all. Kuih voices: Yiklun (default) and the other rojak voices switch English, Melayu, Mandarin and Singlish mid-sentence; Yiklung/Yeelian are Hokkien-only and Yeeling/Yiklung (Cantonese) are Cantonese-only, and the server automatically falls back to a rojak voice for non-Hanzi text in those voices. <strong>Save</strong> reloads options, restarts the live conversation if it was running, and closes this settings panel after 1.5 seconds.</p>
       <p class="hint"><strong>Run it:</strong> locally with <code>uvicorn fe_server:app --port 8001</code> plus llama.cpp on 8080 for the Qwen preset, or all-in-Docker with <code>docker compose up -d --build</code> in <code>integrations/pipecat-local/</code> (download the Qwen GGUF into <code>models/llm/</code> first, then pick the Docker Compose endpoint preset). The 1–4 sections and the cascade log below are collapsed by default — tap a heading to expand a hop and test it manually.</p>
       <p class="links">
@@ -497,20 +497,64 @@ async function speakText(text, voice, size, format) {
   return r.blob();
 }
 
-function ensureGraph() {
-  if (actx) return;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  actx = new AC();
-  const src = actx.createMediaElementSource($('player'));
-  src.connect(actx.destination);
-  mediaDest = actx.createMediaStreamDestination();
-  src.connect(mediaDest);
+let speakCtx = null, speakRecDest = null, currentSpeakSource = null;
+function ensureSpeakCtx() {
+  if (!speakCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    speakCtx = new AC();
+  }
+  return speakCtx;
+}
+// Created/resumed synchronously inside click handlers so later async sentence
+// playback is allowed (HTMLAudioElement.play() after awaits is what made some
+// replies show text but stay silent).
+async function unlockSpeakAudio() {
+  try {
+    const ctx = ensureSpeakCtx();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * 0.05)), ctx.sampleRate);
+    src.connect(ctx.destination);
+    src.start();
+  } catch (e) { /* best effort */ }
+}
+function stopCurrentSpeakSource() {
+  if (currentSpeakSource) {
+    try { currentSpeakSource.stop(); } catch (e) {}
+    currentSpeakSource = null;
+  }
+}
+async function playAudioBlob(blob) {
+  const ctx = ensureSpeakCtx();
+  if (ctx.state === 'suspended') await ctx.resume();
+  const raw = await blob.arrayBuffer();
+  const audio = await ctx.decodeAudioData(raw.slice(0));
+  await new Promise((resolve) => {
+    const src = ctx.createBufferSource();
+    src.buffer = audio;
+    src.connect(ctx.destination);
+    if (recorder && recorder.state === 'recording' && speakRecDest) src.connect(speakRecDest);
+    currentSpeakSource = src;
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (currentSpeakSource === src) currentSpeakSource = null;
+      if (livePlayerWaiter === done) livePlayerWaiter = null;
+      resolve();
+    };
+    livePlayerWaiter = done;
+    src.onended = done;
+    setTimeout(done, Math.ceil(audio.duration * 1000) + 5000);
+    src.start();
+  });
 }
 async function startPlaybackRecording() {
   try {
-    ensureGraph(); await actx.resume();
+    const ctx = ensureSpeakCtx(); await ctx.resume();
+    if (!speakRecDest) speakRecDest = ctx.createMediaStreamDestination();
     recChunks = [];
-    recorder = new MediaRecorder(mediaDest.stream);
+    recorder = new MediaRecorder(speakRecDest.stream);
     recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
     recorder.onstop = () => {
       const blob = new Blob(recChunks, { type: recorder.mimeType || 'audio/webm' });
@@ -544,9 +588,18 @@ async function playKuih(text) {
   if (format === 'pcm') { log('PCM cannot play in the browser. Use Download audio.'); return; }
   $('player').src = url;
   setAvatarState('talking');
+  unlockSpeakAudio();
   if ($('recordPlayback').checked) await startPlaybackRecording();
-  try { await $('player').play(); log('Playing Kuih audio...'); }
-  catch (e) { log('Generated. Press play on the audio player (autoplay was blocked).'); }
+  try {
+    await playAudioBlob(blob);
+    log('Playing Kuih audio...');
+  } catch (e) {
+    try { await $('player').play(); log('Playing Kuih audio...'); }
+    catch (e2) { log('Generated. Press play on the audio player (autoplay was blocked).'); }
+  } finally {
+    if (recorder && recorder.state === 'recording') recorder.stop();
+    if (!liveActive) setAvatarState('idle');
+  }
 }
 
 async function transcribe() {
@@ -646,6 +699,19 @@ function splitSentences(buffer, flush) {
   return { sentences: parts, remain };
 }
 
+// LLM tokens stream in faster than sentences end: if a long clause has no
+// terminator yet, release it at a comma/space boundary so TTS+audio start
+// while the LLM is still writing the rest.
+function takeLongClause(buffer) {
+  if (String(buffer || '').trim().length < 48) return null;
+  const cut = Math.max(buffer.lastIndexOf(', '), buffer.lastIndexOf('，'), buffer.lastIndexOf(' — '), buffer.lastIndexOf(' '));
+  if (cut <= 20) return null;
+  const piece = buffer.slice(0, cut + 1).trim();
+  if (!piece) return null;
+  return { piece, remain: buffer.slice(cut + 1).trimStart() };
+}
+window.__streamHelpersForTest = { splitSentences, takeLongClause };
+
 async function chatAndSpeakStreaming(heard, bubbleEl) {
   aborter = new AbortController();
   const queue = [];
@@ -665,6 +731,8 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
         const split = splitSentences(buffer + delta, false);
         buffer = split.remain;
         for (const s of split.sentences) { if (sentencesQueued < 3) { queue.push(s); sentencesQueued++; wake(); } }
+        const clause = takeLongClause(buffer);
+        if (clause) { buffer = clause.remain; queue.push(clause.piece); sentencesQueued++; wake(); }
       });
       const fin = splitSentences(buffer, true);
       for (const s of fin.sentences) queue.push(s);
@@ -681,18 +749,29 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
     let prefetch = null;
     while (true) {
       let sentence, blob;
-      if (prefetch) {
-        sentence = prefetch.sentence;
-        blob = await prefetch.promise;
-        prefetch = null;
-      } else {
-        sentence = await nextSentence();
-        if (!sentence) break;
-        blob = await speakText(sentence, $('voice').value, $('size').value, $('format').value);
+      try {
+        if (prefetch) {
+          sentence = prefetch.sentence;
+          blob = await prefetch.promise;
+          prefetch = null;
+        } else {
+          sentence = await nextSentence();
+          if (!sentence) break;
+          blob = await speakText(sentence, $('voice').value, $('size').value, $('format').value);
+        }
+      } catch (e) {
+        if (aborter && aborter.signal.aborted) break;
+        // One failed sentence (e.g. a prefetched TTS error) must not silence
+        // the whole reply: the text bubble keeps streaming regardless.
+        log('TTS failed for a sentence (' + e.message + '), continuing with the next one.');
+        continue;
       }
+      if (!blob) continue;
       if (queue.length && !prefetch) {
         const ns = queue.shift();
-        prefetch = { sentence: ns, promise: speakText(ns, $('voice').value, $('size').value, $('format').value) };
+        const p = speakText(ns, $('voice').value, $('size').value, $('format').value)
+          .catch((e) => { log('Prefetch TTS failed (' + e.message + '), that sentence will be skipped.'); return null; });
+        prefetch = { sentence: ns, promise: p };
       }
       if ($('format').value === 'pcm') { log('PCM streaming playback skipped (download only).'); break; }
       const url = URL.createObjectURL(blob);
@@ -701,14 +780,23 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
       $('player').src = url;
       setAvatarState('talking');
       liveBotSpeaking = true;
-      try { await $('player').play(); }
-      catch (e) { liveBotSpeaking = false; log('Generated. Press play on the audio player (autoplay was blocked).'); break; }
-      await new Promise((res) => {
-        const done = () => { if (livePlayerWaiter === done) livePlayerWaiter = null; res(); };
-        livePlayerWaiter = done;
-        $('player').addEventListener('ended', done, { once: true });
-        setTimeout(done, 20000);
-      });
+      try {
+        await playAudioBlob(blob);
+      } catch (e) {
+        try {
+          await $('player').play();
+          await new Promise((res) => {
+            const done = () => { if (livePlayerWaiter === done) livePlayerWaiter = null; res(); };
+            livePlayerWaiter = done;
+            $('player').addEventListener('ended', done, { once: true });
+            setTimeout(done, 20000);
+          });
+        } catch (e2) {
+          liveBotSpeaking = false;
+          log('Audio playback failed (' + e2.message + '); the reply text is shown, press play on the audio player.');
+          break;
+        }
+      }
       liveBotSpeaking = false;
       if (aborter && aborter.signal.aborted) break;
     }
@@ -980,6 +1068,7 @@ function confirmInterrupt(now, reason) {
   setLiveStatus('Interrupting — hearing you, keep talking');
   if (playlistActive) {
     if (aborter) aborter.abort();
+    stopCurrentSpeakSource();
     $('player').pause();
     if (livePlayerWaiter) { const w = livePlayerWaiter; livePlayerWaiter = null; w(); }
     if (recorder && recorder.state !== 'inactive') recorder.stop();
@@ -1080,6 +1169,7 @@ function liveTick() {
 }
 
 async function startLive() {
+  unlockSpeakAudio();
   try {
     liveStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
@@ -1131,6 +1221,7 @@ function stopLive() {
   liveInterimText = '';
   livePendingWav = null;
   liveStartCandMs = 0;
+  stopCurrentSpeakSource();
   if (livePlayerWaiter) { const w = livePlayerWaiter; livePlayerWaiter = null; w(); }
   if (aborter) aborter.abort();
   if (liveTimer) clearInterval(liveTimer);
