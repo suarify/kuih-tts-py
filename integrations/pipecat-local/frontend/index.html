@@ -123,9 +123,9 @@
       <select id="llmPreset">
         <option value="">Custom / current fields below</option>
         <option value="lfm|lfm2.5-350m">LFM2.5-350M Q4_K_M (default)</option>
-        <option value="custom|qwen2.5-0.5b-instruct">Qwen2.5-0.5B Instruct Q4_K_M</option>
+        <option value="custom|qwen2.5-0.5b-instruct" selected>Qwen2.5-0.5B Instruct Q4_K_M (default)</option>
         <option value="custom|smollm2-360m-instruct">SmolLM2-360M Instruct Q8_0</option>
-        <option value="custom|gemma-3-270m-it" selected>Gemma 3 270M it Q8_0 (292 MB) (default)</option>
+        <option value="custom|gemma-3-270m-it">Gemma 3 270M it Q8_0 (292 MB)</option>
       </select>
       <div class="hint">Presets set the provider and model name fields. Serve the matching GGUF with llama.cpp --alias set to that model name.</div>
     </div>
@@ -206,6 +206,7 @@ const $ = (id) => document.getElementById(id);
 const logEl = $('log');
 let inputBlob = null, inputUrl = null, micRecorder = null, micChunks = [], micStream = null;
 let actx = null, mediaDest = null, recorder = null, recChunks = [];
+let liveProc = null, livePcm = [], livePreRoll = [], livePreRollSamples = 0;
 let playlistActive = false;
 let aborter = null;
 const VOICE_FALLBACK = [
@@ -274,23 +275,36 @@ function setInputBlob(blob, label) {
   $('inputInfo').textContent = label + ': ' + blob.size + ' bytes';
 }
 
+async function bufferToWav16(decoded) {
+  const out = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+  const src = out.createBufferSource(); src.buffer = decoded; src.connect(out.destination); src.start();
+  const rendered = await out.startRendering();
+  const ch = rendered.getChannelData(0);
+  const wav = new DataView(new ArrayBuffer(44 + ch.length * 2));
+  const wstr = (off, s) => { for (let i = 0; i < s.length; i++) wav.setUint8(off + i, s.charCodeAt(i)); };
+  wstr(0, 'RIFF'); wav.setUint32(4, 36 + ch.length * 2, true); wstr(8, 'WAVEfmt ');
+  wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+  wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
+  wstr(36, 'data'); wav.setUint32(40, ch.length * 2, true);
+  for (let i = 0; i < ch.length; i++) wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, ch[i])) * 32767, true);
+  return new Blob([wav], { type: 'audio/wav' });
+}
+
 async function audioToWav16(blob) {
   const buf = await blob.arrayBuffer();
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   try {
     const decoded = await ctx.decodeAudioData(buf.slice(0));
-    const out = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
-    const src = out.createBufferSource(); src.buffer = decoded; src.connect(out.destination); src.start();
-    const rendered = await out.startRendering();
-    const ch = rendered.getChannelData(0);
-    const wav = new DataView(new ArrayBuffer(44 + ch.length * 2));
-    const wstr = (off, s) => { for (let i = 0; i < s.length; i++) wav.setUint8(off + i, s.charCodeAt(i)); };
-    wstr(0, 'RIFF'); wav.setUint32(4, 36 + ch.length * 2, true); wstr(8, 'WAVEfmt ');
-    wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
-    wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
-    wstr(36, 'data'); wav.setUint32(40, ch.length * 2, true);
-    for (let i = 0; i < ch.length; i++) wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, ch[i])) * 32767, true);
-    return new Blob([wav], { type: 'audio/wav' });
+    return await bufferToWav16(decoded);
+  } finally { ctx.close(); }
+}
+
+async function samplesToWav16(samples, rate) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const b = ctx.createBuffer(1, samples.length, rate);
+    b.copyToChannel(samples, 0);
+    return await bufferToWav16(b);
   } finally { ctx.close(); }
 }
 
@@ -613,13 +627,11 @@ function liveBubble(kind, text) {
   return d;
 }
 
-async function processSegment(blob) {
+async function processSegmentWav(wav) {
   if (liveBusy) return;
   liveBusy = true;
   setLiveStatus('Transcribing your speech...');
   try {
-    let wav;
-    try { wav = await audioToWav16(blob); } catch (e) { wav = blob; }
     const fd = new FormData();
     fd.append('file', wav, 'segment.wav');
     fd.append('engine', $('engine').value);
@@ -651,13 +663,27 @@ async function processSegment(blob) {
     }
   }
 }
+async function processSegment(blob) {
+  let wav;
+  try { wav = await audioToWav16(blob); } catch (e) { wav = blob; }
+  return processSegmentWav(wav);
+}
 window.__processSegmentForTest = processSegment;
 
 async function liveInterimTranscribe(gen) {
   if (liveInterimBusy || !liveChunks.length) return;
   liveInterimBusy = true;
   try {
-    const wav = await audioToWav16(new Blob(liveChunks));
+    let wav;
+    if (livePcm.length && liveCtx) {
+      const total = livePcm.reduce((a, c) => a + c.length, 0);
+      const merged = new Float32Array(total);
+      let off = 0;
+      for (const c of livePcm) { merged.set(c, off); off += c.length; }
+      wav = await samplesToWav16(merged, liveCtx.sampleRate);
+    } else {
+      wav = await audioToWav16(new Blob(liveChunks));
+    }
     const fd = new FormData();
     fd.append('file', wav, 'segment.wav');
     fd.append('engine', $('engine').value);
@@ -667,6 +693,28 @@ async function liveInterimTranscribe(gen) {
     if (r.ok && d.text) setLiveStatus('Live transcript: ' + d.text);
   } catch (e) { /* interim partials are best-effort */ }
   finally { liveInterimBusy = false; }
+}
+
+function finishLiveSegment() {
+  if (!liveRecording) return;
+  liveRecording = false;
+  if (liveDiscard) {
+    liveDiscard = false;
+    livePcm = [];
+    liveCooldownUntil = performance.now() + 1500;
+    return;
+  }
+  if (!liveActive) { livePcm = []; return; }
+  const total = livePcm.reduce((a, c) => a + c.length, 0);
+  const merged = new Float32Array(total);
+  let off = 0;
+  for (const c of livePcm) { merged.set(c, off); off += c.length; }
+  livePcm = [];
+  if (merged.length) {
+    samplesToWav16(merged, liveCtx.sampleRate)
+      .then((wav) => processSegmentWav(wav))
+      .catch((e) => log('Live encode error: ' + e.message));
+  }
 }
 
 function liveTick() {
@@ -687,19 +735,7 @@ function liveTick() {
   const stopThreshold = Math.max(0.008, Math.min(0.018, liveNoise * 2));
   if (!liveRecording) {
     if (rms > startThreshold && !liveBusy && now > liveCooldownUntil) {
-      liveChunks = [];
-      liveRecorder = new MediaRecorder(liveStream);
-      liveRecorder.ondataavailable = (e) => { if (e.data.size) liveChunks.push(e.data); };
-      liveRecorder.onstop = () => {
-        liveRecording = false;
-        if (liveDiscard) {
-          liveDiscard = false;
-          liveCooldownUntil = performance.now() + 1500;
-          return;
-        }
-        if (liveActive) processSegment(new Blob(liveChunks));
-      };
-      liveRecorder.start(1000);
+      livePcm = livePreRoll.slice();
       liveRecording = true;
       liveGen++;
       liveStartedAt = now;
@@ -716,9 +752,9 @@ function liveTick() {
       liveInterimTimer = now;
       liveInterimTranscribe(liveGen);
     }
-    if (now - liveLastLoud > 650 && now - liveStartedAt > 400 && liveRecorder && liveRecorder.state === 'recording') {
+    if (now - liveLastLoud > 650 && now - liveStartedAt > 400) {
       if (liveLoudMs < 150) liveDiscard = true;
-      liveRecorder.stop();
+      finishLiveSegment();
     }
   }
 }
@@ -738,6 +774,25 @@ async function startLive() {
   liveAnalyser = liveCtx.createAnalyser();
   liveAnalyser.fftSize = 512;
   src.connect(liveAnalyser);
+  livePreRoll = []; livePreRollSamples = 0; livePcm = [];
+  const proc = liveCtx.createScriptProcessor(4096, 1, 1);
+  const mute = liveCtx.createGain(); mute.gain.value = 0;
+  src.connect(proc); proc.connect(mute); mute.connect(liveCtx.destination);
+  proc.onaudioprocess = (e) => {
+    if (!liveActive) return;
+    const copy = new Float32Array(e.inputBuffer.getChannelData(0));
+    if (liveRecording) {
+      livePcm.push(copy);
+    } else {
+      livePreRoll.push(copy);
+      livePreRollSamples += copy.length;
+      const cap = Math.round(liveCtx.sampleRate * 0.3);
+      while (livePreRollSamples > cap && livePreRoll.length) {
+        livePreRollSamples -= livePreRoll.shift().length;
+      }
+    }
+  };
+  liveProc = proc;
   liveActive = true;
   liveTimer = setInterval(liveTick, 50);
   $('liveBtn').textContent = 'Stop live conversation';
@@ -752,11 +807,9 @@ function stopLive() {
   if (aborter) aborter.abort();
   if (liveTimer) clearInterval(liveTimer);
   liveTimer = null;
-  if (liveRecorder && liveRecorder.state === 'recording') {
-    liveRecorder.onstop = null;
-    liveRecorder.stop();
-  }
   liveRecording = false;
+  livePcm = [];
+  if (liveProc) { try { liveProc.disconnect(); } catch (e) {} liveProc = null; }
   if (liveStream) liveStream.getTracks().forEach(t => t.stop());
   if (liveCtx) liveCtx.close();
   liveStream = null; liveCtx = null;
