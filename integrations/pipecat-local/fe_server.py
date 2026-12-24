@@ -18,6 +18,7 @@ import io
 import json
 import os
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -124,6 +125,61 @@ def options():
             for v in list_voices()
         ],
     }
+
+
+@app.post("/api/warmup")
+async def warmup(payload: dict):
+    """Preload the selected models so the first live turn has no cold load.
+
+    Called by the frontend when Start live conversation is pressed: loads the
+    selected Scicom engine, loads (and tiny-synths) the selected Kuih voice,
+    and checks the LLM endpoint is reachable. Failures are reported in the
+    result instead of failing the request, so the UI can continue with the
+    friendly fallback if the LLM is down.
+    """
+    engine = str(payload.get("engine") or "transducer").lower()
+    voice = str(payload.get("voice") or "yiklun")
+    size = payload.get("size") or "fast"
+    result = {"ok": True, "engine": engine, "voice": voice, "size": size}
+    t0 = time.time()
+    try:
+        if engine == "ctc":
+            _get_ctc()
+        else:
+            svc = _get_transducer()
+            _loader = getattr(svc, "_load", None)
+            if callable(_loader):
+                _loader()
+        result["stt_ms"] = int((time.time() - t0) * 1000)
+    except Exception as e:
+        result["stt_error"] = str(e)[:300]
+    t0 = time.time()
+    try:
+        _key, _info, size_key, _cfg = resolve_voice(voice, size)
+        synth_voice = _SINGLE_LANG_FALLBACK.get(_key, voice)
+        tts = load_tts(voice=synth_voice, size=size_key)
+        tts.speak("Ah.")
+        result["tts_ms"] = int((time.time() - t0) * 1000)
+        result["tts_voice"] = synth_voice
+    except Exception as e:
+        result["tts_error"] = str(e)[:300]
+    provider = str(payload.get("provider") or "friendly").lower()
+    if provider in ("lfm", "custom"):
+        base_url = str(payload.get("base_url") or os.getenv("LLM_BASE_URL", "http://localhost:8080/v1")).rstrip("/")
+        t0 = time.time()
+        try:
+            import httpx
+
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.get(f"{base_url}/models")
+                r.raise_for_status()
+            result["llm_ms"] = int((time.time() - t0) * 1000)
+            result["llm"] = "ready"
+        except Exception as e:
+            result["llm"] = "unreachable"
+            result["llm_error"] = str(e)[:200]
+    print(f"[warmup] {result}", flush=True)
+    return result
 
 
 def _prep_for_asr(samples: np.ndarray) -> np.ndarray:

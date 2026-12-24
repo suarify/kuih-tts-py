@@ -66,6 +66,8 @@
   .state-listening .mouth-flat, .state-listening .mouth-open { display: none; }
   .state-talking .mouth-flat, .state-talking .mouth-smile { display: none; }
   .info-btn { width: 2.8rem; padding: .45rem 0; font-size: 1.15rem; line-height: 1; border-radius: 999px; }
+  .load-spinner { display: inline-block; width: 18px; height: 18px; border: 3px solid #16303d; border-top-color: #E05244; border-radius: 50%; animation: kuihSpin .8s linear infinite; vertical-align: -3px; margin-right: .45rem; }
+  @keyframes kuihSpin { to { transform: rotate(360deg); } }
   .header-row { display: flex; align-items: center; gap: .7rem; }
   .header-row h1 { margin: 0; }
   .live-top { display: flex; justify-content: space-between; align-items: center; }
@@ -238,6 +240,7 @@
   is not picked up as your next turn. Settings (gear) choose every hop; tap a section heading below to expand it.</p>
   <button id="liveBtn" type="button">Start live conversation</button>
   <div class="hint" id="liveStatus">Mic idle.</div>
+  <div id="liveLoading" class="hidden" role="status"><span class="load-spinner" aria-hidden="true"></span><span id="liveLoadingText">Loading models…</span></div>
   <div style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
   <div id="liveLog"></div>
 </div>
@@ -975,6 +978,7 @@ $('micBtn').addEventListener('click', async () => {
 // ---- Live conversation: continuous VAD-segmented turns through the same hops ----
 let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liveAnalyser = null;
 let convoHistory = [];
+let liveWarming = false;
 let liveRecorder = null, liveChunks = [], liveTimer = null, liveRecording = false;
 let liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005;
 let liveInterimBusy = false, liveInterimTimer = 0, liveGen = 0;
@@ -1276,14 +1280,62 @@ function liveTick() {
   }
 }
 
+async function warmupModels() {
+  const payload = {
+    engine: $('engine').value, voice: $('voice').value, size: $('size').value,
+    provider: $('provider').value, model: $('llmModel').value, base_url: $('llmBase').value,
+  };
+  const r = await fetch(base() + '/api/warmup', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!r.ok) throw new Error('warmup HTTP ' + r.status);
+  return r.json();
+}
+
+function setLiveLoading(show, text) {
+  const el = $('liveLoading');
+  if (!el) return;
+  el.classList.toggle('hidden', !show);
+  if (text) $('liveLoadingText').textContent = text;
+}
+
 async function startLive() {
+  if (liveActive || liveWarming) return;
   unlockSpeakAudio();
+  liveWarming = true;
+  const btn = $('liveBtn');
+  const origBtnText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Loading models…';
+  setLiveLoading(true, 'Loading models… (Kuih voice + Scicom STT)');
+  setLiveStatus('Loading models…');
+  log('Live: loading models first (Kuih ' + $('voice').value + '-' + $('size').value + ', Scicom ' + $('engine').value + ')…');
+  try {
+    const w = await warmupModels();
+    const parts = [];
+    if (w.stt_ms !== undefined) parts.push('STT ' + w.stt_ms + ' ms');
+    if (w.tts_ms !== undefined) parts.push('TTS ' + w.tts_ms + ' ms');
+    if (w.llm_ms !== undefined) parts.push('LLM ' + w.llm_ms + ' ms');
+    else if (w.llm) parts.push('LLM ' + w.llm);
+    log('Live: models ready' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + '.');
+    if (w.stt_error || w.tts_error) log('Live: warmup warning: ' + (w.stt_error || '') + (w.tts_error || ''));
+    if (w.llm_error) log('Live: LLM endpoint unreachable (' + w.llm_error + ') — friendly fallback will cover replies.');
+  } catch (e) {
+    log('Live: model warmup failed (' + e.message + '), continuing — first turn may be slow.');
+  }
+  setLiveLoading(true, 'Models ready — starting microphone…');
   try {
     liveStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
     });
   } catch (e) {
     log('Microphone failed: ' + e.message);
+    setLiveLoading(false);
+    btn.disabled = false;
+    btn.textContent = origBtnText;
+    liveWarming = false;
+    setLiveStatus('Mic idle.');
     return;
   }
   liveCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1314,6 +1366,9 @@ async function startLive() {
   liveActive = true;
   liveTimer = setInterval(liveTick, 50);
   $('liveBtn').textContent = 'Stop live conversation';
+  btn.disabled = false;
+  liveWarming = false;
+  setLiveLoading(false);
   convoHistory = [];
   prefetchFillerClips();
   setLiveStatus('Listening... speak now (use headphones)');
