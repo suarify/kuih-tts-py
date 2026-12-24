@@ -396,14 +396,15 @@ _FRIENDLY_SYSTEM_PROMPT = (
 
 
 def _clean_llm_reply(reply) -> str:
-    """Cap LLM replies at three sentences / 420 chars to stop small-model loops."""
+    """Cap LLM replies at eight sentences / 900 chars (anti-loop safety only;
+long replies should still be read to the end)."""
     t = " ".join(str(reply or "").split()).strip()
     if not t:
         return ""
     parts = [m.group(0).strip() for m in re.finditer(r"[^.!?。！？]+[.!?。！？]*", t) if m.group(0).strip()]
-    out = " ".join(parts[:3]) if parts else t
-    if len(out) > 420:
-        out = out[:420].rsplit(" ", 1)[0].rstrip(" ,") + "."
+    out = " ".join(parts[:8]) if parts else t
+    if len(out) > 900:
+        out = out[:900].rsplit(" ", 1)[0].rstrip(" ,") + "."
     return out
 
 
@@ -449,11 +450,11 @@ async def chat(payload: dict):
 
     system_prompt = str(payload.get("system_prompt") or "").strip() or _FRIENDLY_SYSTEM_PROMPT
     messages = _messages_with_history(payload, system_prompt, text)
-    _log_llm_request(provider, model, base_url, system_prompt, text, f" messages={len(messages)} max_tokens=90 temp=0.7")
+    _log_llm_request(provider, model, base_url, system_prompt, text, f" messages={len(messages)} max_tokens=220 temp=0.7")
     body = {
         "model": model,
         "messages": messages,
-        "max_tokens": 90,
+        "max_tokens": 220,
         "temperature": 0.7,
         "top_p": 0.9,
         "repeat_penalty": 1.15,
@@ -536,12 +537,12 @@ async def chat_stream(payload: dict):
         api_key = str(payload.get("api_key") or os.getenv("LLM_API_KEY", "local"))
         system_prompt = str(payload.get("system_prompt") or "").strip() or _FRIENDLY_SYSTEM_PROMPT
         messages = _messages_with_history(payload, system_prompt, text)
-        _log_llm_request(provider, model, base_url, system_prompt, text, " stream=1 max_tokens=90 temp=0.7")
+        _log_llm_request(provider, model, base_url, system_prompt, text, " stream=1 max_tokens=220 temp=0.7")
         body = {
             "model": model,
             "messages": messages,
             "stream": True,
-            "max_tokens": 90,
+            "max_tokens": 220,
             "temperature": 0.7,
             "top_p": 0.9,
             "repeat_penalty": 1.15,
@@ -574,9 +575,9 @@ async def chat_stream(payload: dict):
                             yield ev({"type": "token", "text": delta})
                             _tail = full.rstrip()
                             if (
-                                sum(full.count(c) for c in ".!?。！？") >= 4
-                                or len(full) >= 560
-                                or (len(full) >= 420 and _tail and _tail[-1] in ".!?。！？")
+                                sum(full.count(c) for c in ".!?。！？") >= 8
+                                or len(full) >= 1200
+                                or (len(full) >= 900 and _tail and _tail[-1] in ".!?。！？")
                             ):
                                 break
         except Exception as e:

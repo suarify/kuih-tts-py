@@ -829,7 +829,7 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
         if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + acc;
         const split = splitSentences(buffer + delta, false);
         buffer = split.remain;
-        for (const s of split.sentences) { if (sentencesQueued < 3) { queue.push(s); sentencesQueued++; wake(); } }
+        for (const s of split.sentences) { queue.push(s); sentencesQueued++; wake(); }
         const clause = takeLongClause(buffer);
         if (clause) { buffer = clause.remain; queue.push(clause.piece); sentencesQueued++; wake(); }
         if (queue.length) firstSentenceReady = true;
