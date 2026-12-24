@@ -199,21 +199,20 @@ async def chat(payload: dict):
     api_key = str(payload.get("api_key") or os.getenv("LLM_API_KEY", "local"))
     import httpx
 
+    system_prompt = str(payload.get("system_prompt") or "").strip() or (
+        "You are a warm, friendly Malaysian assistant. Greet the user warmly, "
+        "keep replies short (one or two sentences), use simple friendly words, "
+        "and reply in the same language mix the user uses, including Bahasa "
+        "Malaysia, Mandarin, Tamil or Singlish particles like lah, lor and mah "
+        "when they use them. Be encouraging, never formal or robotic, and if "
+        "you do not know something, say so kindly and invite a simpler question."
+    )
     body = {
         "model": model,
         "messages": [
             {
                 "role": "system",
-                "content": (
-                    "You are a warm, friendly Malaysian assistant. Greet the "
-                    "user warmly, keep replies short (one or two sentences), "
-                    "use simple friendly words, and reply in the same "
-                    "language mix the user uses, including Bahasa Malaysia, "
-                    "Mandarin, Tamil or Singlish particles like lah, lor and "
-                    "mah when they use them. Be encouraging, never formal "
-                    "or robotic, and if you do not know something, say so "
-                    "kindly and invite a simpler question."
-                ),
+                "content": system_prompt,
             },
             {"role": "user", "content": text},
         ],
