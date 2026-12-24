@@ -708,9 +708,9 @@ function splitSentences(buffer, flush) {
 // terminator yet, release it at a comma/space boundary so TTS+audio start
 // while the LLM is still writing the rest.
 function takeLongClause(buffer) {
-  if (String(buffer || '').trim().length < 48) return null;
+  if (String(buffer || '').trim().length < 24) return null;
   const cut = Math.max(buffer.lastIndexOf(', '), buffer.lastIndexOf('，'), buffer.lastIndexOf(' — '), buffer.lastIndexOf(' '));
-  if (cut <= 20) return null;
+  if (cut <= 12) return null;
   const piece = buffer.slice(0, cut + 1).trim();
   if (!piece) return null;
   return { piece, remain: buffer.slice(cut + 1).trimStart() };
@@ -791,6 +791,8 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
   const queue = [];
   let sentencesQueued = 0;
   let notify = null, streamDone = false, buffer = '', fullReply = '', firstSentenceReady = false;
+  const tStreamStart = performance.now();
+  let loggedFirstToken = false, loggedFirstAudio = false;
   const wake = () => { if (notify) { const n = notify; notify = null; n(); } };
   const nextSentence = async () => {
     while (!queue.length && !streamDone) await new Promise((res) => { notify = res; });
@@ -799,6 +801,7 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
   const producer = (async () => {
     try {
       const res = await streamChat(heard, (delta, acc) => {
+        if (!loggedFirstToken) { loggedFirstToken = true; log('Streaming: LLM first tokens in ' + Math.round(performance.now() - tStreamStart) + ' ms'); }
         fullReply = acc;
         $('reply').value = acc;
         if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + acc;
@@ -834,7 +837,7 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
     })().then((v) => { firstPrepDone = v; firstPrepReady = true; return v; })
       .catch((e) => { firstPrepError = e; firstPrepReady = true; return null; });
     if ($('format').value !== 'pcm') {
-      const fb = await getFillerBlob(350);
+      const fb = await getFillerBlob(150);
       if (fb && !firstPrepReady && !firstSentenceReady && !(aborter && aborter.signal.aborted)) {
         log('Live: filler backchannel while thinking…');
         setAvatarState('talking');
@@ -892,6 +895,7 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
       $('player').src = url;
       setAvatarState('talking');
       liveBotSpeaking = true;
+      if (!loggedFirstAudio) { loggedFirstAudio = true; log('Streaming: first audio playing after ' + Math.round(performance.now() - tStreamStart) + ' ms'); }
       try {
         await playAudioBlob(blob);
       } catch (e) {
@@ -1001,7 +1005,7 @@ let liveLoudMs = 0, liveCooldownUntil = 0, liveDiscard = false;
 // turns.user_start.MinWordsUserTurnStartStrategy + SpeechTimeout stop 0.6s):
 // start needs 0.2s sustained loud; interrupting the bot needs 0.35s loud AND
 // at least 2 real (non-filler) words from interim transcription.
-const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.8, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
+const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.6, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
 let liveBotSpeaking = false, liveInterruptCandidate = false, liveInterruptLoudMs = 0, liveInterruptQuietMs = 0;
 let liveInterimText = '', livePendingWav = null, livePlayerWaiter = null, liveStartCandMs = 0;
 const FILLER_WORDS = new Set(['uh', 'uhm', 'um', 'umm', 'hmm', 'hm', 'ah', 'eh', 'er', 'err', 'mhm', 'mm', 'uh-huh', 'yeah', 'yep', 'yup', 'haha']);
