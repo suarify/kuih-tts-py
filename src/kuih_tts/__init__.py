@@ -6,9 +6,11 @@
     print(list_voices())
 """
 from .core import SAMPLE_RATE, KuihTTS, load_tts, speak, speak_wav, stream
+from .early import early_stream, first_boundary
 from .voices import (
     DEFAULT_SIZE,
     DEFAULT_VOICE,
+    FAST_NAMES,
     VOICES,
     VOICE_ALIASES,
     list_voices,
@@ -16,10 +18,10 @@ from .voices import (
     resolve_voice,
 )
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
 
 __all__ = [
-    "KuihTTS", "load_tts", "speak", "speak_wav", "stream",
+    "KuihTTS", "load_tts", "speak", "speak_wav", "stream", "early_stream", "first_boundary",
     "list_voices", "resolve_voice", "resolve_model",
-    "VOICES", "VOICE_ALIASES", "DEFAULT_VOICE", "DEFAULT_SIZE", "SAMPLE_RATE", "__version__",
+    "VOICES", "VOICE_ALIASES", "FAST_NAMES", "DEFAULT_VOICE", "DEFAULT_SIZE", "SAMPLE_RATE", "__version__",
 ]

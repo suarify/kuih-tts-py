@@ -4,8 +4,11 @@ Repositories are public on Hugging Face, named
 kuih-tts-<voice>-<rojak|rojak-tamil|hokkien|cantonese>-<1mb|2mb|9mb>-v0.1.
 Standardized local names are kuih-tts-<size>-<voice>-<version>.
 RTF/speed are local graph-inference measurements (1 thread, median).
+Every voice also has a "fast" size: the 1MB Fast 0.1 graph (987,449 bytes),
+same pitch/EQ behaviour as its 1m graph.
 """
 from dataclasses import dataclass
+from typing import Optional
 
 
 @dataclass(frozen=True)
@@ -15,8 +18,8 @@ class SizeCfg:
     bytes: int
     pitch: float
     eq: bool
-    rtf: float
-    speed_x: float
+    rtf: Optional[float]
+    speed_x: Optional[float]
 
     @property
     def card(self) -> str:
@@ -108,6 +111,29 @@ VOICES = {
                   }},
 }
 
+FAST_NAMES = {
+    "yamini": "kuih-tts-yamini-rojak-1mb-fast-0.1",
+    "yana": "kuih-tts-yana-rojak-1mb-fast-0.1",
+    "yashini": "kuih-tts-yashini-rojak-tamil-1mb-fast-0.1",
+    "yazir": "kuih-tts-yazir-rojak-1mb-fast-0.1",
+    "yeelian": "kuih-tts-yeelian-hokkien-1mb-fast-0.1",
+    "yeelinghk": "kuih-tts-yeeling-cantonese-1mb-fast-0.1",
+    "yeeling": "kuih-tts-yeeling-rojak-1mb-fast-0.1",
+    "yiklun": "kuih-tts-yiklun-rojak-1mb-fast-0.1",
+    "yiklunghk": "kuih-tts-yiklung-cantonese-1mb-fast-0.1",
+    "yiklung": "kuih-tts-yiklung-hokkien-1mb-fast-0.1",
+    "yogesh": "kuih-tts-yogesh-rojak-1mb-fast-0.1",
+    "yogeshan": "kuih-tts-yogeshan-rojak-tamil-1mb-fast-0.1",
+}
+
+for _key, _info in VOICES.items():
+    _name = FAST_NAMES.get(_key)
+    if _name:
+        _src = _info["sizes"].get("1m") or _info["sizes"]["9m"]
+        _fast = SizeCfg("Suarify/" + _name, _name + ".onnx", 987449,
+                        _src.pitch, _src.eq, None, None)
+        _info["sizes"] = {"fast": _fast, **_info["sizes"]}
+
 VOICE_ALIASES = {"lenglui": "yeeling", "lengchai": "yiklun"}
 DEFAULT_VOICE = "yeeling"
 DEFAULT_SIZE = "1m"
@@ -125,6 +151,11 @@ def resolve_voice(voice=DEFAULT_VOICE, size=None):
     cfg = info["sizes"].get(size_key)
     if cfg is None and len(info["sizes"]) == 1:
         size_key = next(iter(info["sizes"]))
+        cfg = info["sizes"][size_key]
+    if cfg is None and size is None:
+        # Default size unavailable for this voice (e.g. yiklunghk has no 1m):
+        # fall back to 9m, matching the pre-Fast default, else the first size.
+        size_key = "9m" if "9m" in info["sizes"] else next(iter(info["sizes"]))
         cfg = info["sizes"][size_key]
     if cfg is None:
         raise ValueError(f'Unknown size "{size}" for {info["name"]}. Available: {", ".join(info["sizes"])}')

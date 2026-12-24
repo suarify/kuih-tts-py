@@ -56,20 +56,25 @@ kuih-tts --list
 
 ## Voices and sizes
 
+Every voice also comes in a **1MB Fast 0.1** graph at `size="fast"` (987,449
+bytes per voice, same pitch/EQ behaviour as its 1M graph), listed first below
+as Fast. For long text on Yeeling Fast, `early_stream` starts playback from
+the opening sentence while the rest is generated.
+
 | Voice | Sizes | Graph RTF / speed* |
 | --- | --- | --- |
-| Yeeling | 1M · 2M · 9M | 0.033 · 30.4× · 0.039 · 25.9× · 0.047 · 21.4× realtime |
-| Yiklun | 1M · 2M · 9M | 0.040 · 24.8× · 0.047 · 21.2× · 0.049 · 20.4× |
-| Yamini | 1M · 2M · 9M | 0.032 · 31.6× · 0.041 · 24.6× · 0.043 · 23.5× |
-| Yogesh | 1M · 2M · 9M | 0.040 · 25.1× · 0.047 · 21.3× · 0.051 · 19.8× |
-| Yana | 1M · 2M · 9M | 0.034 · 29.9× · 0.043 · 23.2× · 0.043 · 23.2× |
-| Yazir | 1M · 2M · 9M | 0.040 · 24.8× · 0.047 · 21.4× · 0.050 · 20.1× |
-| Yashini (+ Tamil) | 1M · 2M · 9M | 0.033 · 30.4× · 0.039 · 25.8× · 0.042 · 24.1× |
-| Yogeshan (+ Tamil) | 1M · 2M · 9M | 0.041 · 24.3× · 0.054 · 18.6× · 0.054 · 18.6× |
-| Yeelian (+ Hokkien) | 1M · 9M | 0.045 · 22.5× · 0.044 · 22.9× realtime |
-| Yiklung (+ Hokkien) | 1M · 9M | 0.056 · 17.8× · 0.076 · 13.2× realtime |
-| Yeeling HK (+ Cantonese) | 1M · 9M | 0.033 · 30.1× · 0.046 · 21.8× realtime |
-| Yiklung HK (+ Cantonese) | 9M | 0.053 · 18.7× realtime |
+| Yeeling | Fast · 1M · 2M · 9M | 0.033 · 30.4× · 0.039 · 25.9× · 0.047 · 21.4× realtime |
+| Yiklun | Fast · 1M · 2M · 9M | 0.040 · 24.8× · 0.047 · 21.2× · 0.049 · 20.4× |
+| Yamini | Fast · 1M · 2M · 9M | 0.032 · 31.6× · 0.041 · 24.6× · 0.043 · 23.5× |
+| Yogesh | Fast · 1M · 2M · 9M | 0.040 · 25.1× · 0.047 · 21.3× · 0.051 · 19.8× |
+| Yana | Fast · 1M · 2M · 9M | 0.034 · 29.9× · 0.043 · 23.2× · 0.043 · 23.2× |
+| Yazir | Fast · 1M · 2M · 9M | 0.040 · 24.8× · 0.047 · 21.4× · 0.050 · 20.1× |
+| Yashini (+ Tamil) | Fast · 1M · 2M · 9M | 0.033 · 30.4× · 0.039 · 25.8× · 0.042 · 24.1× |
+| Yogeshan (+ Tamil) | Fast · 1M · 2M · 9M | 0.041 · 24.3× · 0.054 · 18.6× · 0.054 · 18.6× |
+| Yeelian (+ Hokkien) | Fast · 1M · 9M | 0.045 · 22.5× · 0.044 · 22.9× realtime |
+| Yiklung (+ Hokkien) | Fast · 1M · 9M | 0.056 · 17.8× · 0.076 · 13.2× realtime |
+| Yeeling HK (+ Cantonese) | Fast · 1M · 9M | 0.033 · 30.1× · 0.046 · 21.8× realtime |
+| Yiklung HK (+ Cantonese) | Fast · 9M | 0.053 · 18.7× realtime |
 
 \*Local graph inference on 1 CPU thread (median), excluding frontend, EQ
 post-filter and startup.

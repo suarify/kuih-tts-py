@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from kuih_tts import list_voices, resolve_model, resolve_voice
+from kuih_tts import early_stream, first_boundary, list_voices, resolve_model, resolve_voice
 from kuih_tts.core import _rojak_modules
 
 
@@ -26,6 +26,18 @@ def test_registry():
     assert resolve_model("yeelinghk", size="9m")["file"] == "yeeling-hk_v1_int8.onnx"
     assert resolve_model("yiklunghk")["repo"].endswith("cantonese-9mb-v0.1")
     assert resolve_model("yana", size="9m")["file"] == "yana_v1_int8.onnx"
+    # 1MB Fast 0.1 on every voice
+    for v in voices:
+        assert list(v["sizes"].keys())[0] == "fast", v["key"]
+        assert v["sizes"]["fast"]["bytes"] == 987449
+        assert v["sizes"]["fast"]["file"].endswith("-1mb-fast-0.1.onnx")
+    assert resolve_voice("yeeling", "fast")[3].repo == "Suarify/kuih-tts-yeeling-rojak-1mb-fast-0.1"
+    assert resolve_voice("yiklunghk", "fast")[3].file == "kuih-tts-yiklung-cantonese-1mb-fast-0.1.onnx"
+    # early playback splitting (mirror of JS src/early.mjs)
+    long_text = "我帮你check一下，kalau boleh, I call you back later lah. " + "Tambah satu lagi ayat untuk ujian. " * 3
+    parts = first_boundary(long_text)
+    assert len(parts) == 2 and parts[0].endswith("lah.") and parts[1].strip()
+    assert first_boundary("Pendek.") == ["Pendek."]
 
 
 def test_rojak_phonemize():

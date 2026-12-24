@@ -10,7 +10,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="kuih-tts", description="Kuih TTS: Malaysian multilingual text-to-speech")
     ap.add_argument("text", nargs="?", help="Text to speak")
     ap.add_argument("--voice", default=DEFAULT_VOICE, choices=list(VOICES), help="Voice (default: yeeling)")
-    ap.add_argument("--size", default=DEFAULT_SIZE, choices=["1m", "2m", "9m"], help="Model size (default: 1m)")
+    ap.add_argument("--size", default=DEFAULT_SIZE, choices=["fast", "1m", "2m", "9m"], help="Model size (default: 1m)")
     ap.add_argument("--speed", type=float, default=1.0)
     ap.add_argument("--pitch", type=float, default=None, help="Semitones up/down (default: voice default)")
     ap.add_argument("--range", type=float, default=1.0, dest="range_")

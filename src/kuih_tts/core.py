@@ -241,7 +241,8 @@ class KuihTTS:
         out = self.session.run(None, feeds)[0].squeeze()
         if not out.size or not np.isfinite(out).all():
             raise RuntimeError("Invalid waveform from model")
-        table = _EQ.get(f"{self.voice}-{self.size}") if self.cfg.eq else None
+        eq_key = "1m" if self.size == "fast" else self.size
+        table = _EQ.get(f"{self.voice}-{eq_key}") if self.cfg.eq else None
         audio = _apply_eq(out, eq, table)
         v = float(volume) if volume is not None else 1.0
         if v != 1.0:
