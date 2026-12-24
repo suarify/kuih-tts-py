@@ -254,6 +254,10 @@ async def transcribe(file: UploadFile = File(...), engine: str = Form("transduce
         # Repeating the clip with silence gaps gives the recognizer
         # more frames to lock onto; duplicates are collapsed after.
         text = _collapse_repeats(runner(repeated))
+    elif text and len(samples) < int(2.5 * 16000) and len(text.split()) <= 2:
+        rep_text = _collapse_repeats(runner(repeated))
+        if len(rep_text.split()) > len(text.split()):
+            text = rep_text
     if not text:
         # Cross-engine fallback: the other Scicom engine sometimes
         # registers a short clip the first engine missed entirely.
@@ -261,6 +265,17 @@ async def transcribe(file: UploadFile = File(...), engine: str = Form("transduce
         text = other(samples)
         if not text and len(samples) < int(1.2 * 16000):
             text = _collapse_repeats(other(repeated))
+    # Suspiciously few words for the audio length: the other engine often
+    # captures words the first one dropped, so keep the fuller transcript.
+    duration_s = len(samples) / 16000.0
+    if text and duration_s >= 2.0 and len(text.split()) < max(2, int(duration_s * 1.2)):
+        other = run_transducer if engine == "ctc" else run_ctc
+        try:
+            other_text = other(samples)
+            if len(other_text.split()) > len(text.split()):
+                text = other_text
+        except Exception:
+            pass
     return {"text": text, "engine": engine}
 
 
@@ -557,7 +572,12 @@ async def chat_stream(payload: dict):
                         if delta:
                             full += delta
                             yield ev({"type": "token", "text": delta})
-                            if len(full) >= 420 or sum(full.count(c) for c in ".!?。！？") >= 4:
+                            _tail = full.rstrip()
+                            if (
+                                sum(full.count(c) for c in ".!?。！？") >= 4
+                                or len(full) >= 560
+                                or (len(full) >= 420 and _tail and _tail[-1] in ".!?。！？")
+                            ):
                                 break
         except Exception as e:
             reply = _friendly_reply(text)

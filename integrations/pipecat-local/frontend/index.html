@@ -527,16 +527,29 @@ function stopCurrentSpeakSource() {
     currentSpeakSource = null;
   }
 }
-async function playAudioBlob(blob) {
+async function prepareAudioBuffer(blob) {
+  try {
+    const ctx = ensureSpeakCtx();
+    if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
+    const raw = await blob.arrayBuffer();
+    return await ctx.decodeAudioData(raw.slice(0));
+  } catch (e) { return null; }
+}
+function playAudioBuffer(audio) {
   const ctx = ensureSpeakCtx();
-  if (ctx.state === 'suspended') await ctx.resume();
-  const raw = await blob.arrayBuffer();
-  const audio = await ctx.decodeAudioData(raw.slice(0));
-  await new Promise((resolve) => {
+  return new Promise((resolve) => {
     const src = ctx.createBufferSource();
     src.buffer = audio;
-    src.connect(ctx.destination);
-    if (recorder && recorder.state === 'recording' && speakRecDest) src.connect(speakRecDest);
+    const gain = ctx.createGain();
+    const t0 = ctx.currentTime;
+    const fade = Math.min(0.005, audio.duration / 4);
+    gain.gain.setValueAtTime(0, t0);
+    gain.gain.linearRampToValueAtTime(1, t0 + fade);
+    gain.gain.setValueAtTime(1, Math.max(t0 + fade, t0 + audio.duration - fade));
+    gain.gain.linearRampToValueAtTime(0, t0 + audio.duration);
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    if (recorder && recorder.state === 'recording' && speakRecDest) gain.connect(speakRecDest);
     currentSpeakSource = src;
     let settled = false;
     const done = () => {
@@ -551,6 +564,11 @@ async function playAudioBlob(blob) {
     setTimeout(done, Math.ceil(audio.duration * 1000) + 5000);
     src.start();
   });
+}
+async function playAudioBlob(blob) {
+  const audio = await prepareAudioBuffer(blob);
+  if (!audio) throw new Error('audio decode failed');
+  return playAudioBuffer(audio);
 }
 async function startPlaybackRecording() {
   try {
@@ -709,7 +727,7 @@ function splitSentences(buffer, flush) {
 // while the LLM is still writing the rest.
 function takeLongClause(buffer) {
   if (String(buffer || '').trim().length < 24) return null;
-  const cut = Math.max(buffer.lastIndexOf(', '), buffer.lastIndexOf('，'), buffer.lastIndexOf(' — '), buffer.lastIndexOf(' '));
+  const cut = Math.max(buffer.lastIndexOf(', '), buffer.lastIndexOf('，'), buffer.lastIndexOf(' — '));
   if (cut <= 12) return null;
   const piece = buffer.slice(0, cut + 1).trim();
   if (!piece) return null;
@@ -837,7 +855,8 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
       const s = await nextSentence();
       if (!s) return null;
       const b = await speakText(s, $('voice').value, $('size').value, $('format').value);
-      return { sentence: s, blob: b };
+      const a = await prepareAudioBuffer(b);
+      return { sentence: s, blob: b, audio: a };
     })().then((v) => { firstPrepDone = v; firstPrepReady = true; return v; })
       .catch((e) => { firstPrepError = e; firstPrepReady = true; return null; });
     if ($('format').value !== 'pcm') {
@@ -862,21 +881,25 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
     if (!firstPrepReady) await firstPrepPromise;
     let prefetch = null;
     if (firstPrepDone) {
-      prefetch = { sentence: firstPrepDone.sentence, promise: Promise.resolve(firstPrepDone.blob) };
+      prefetch = { sentence: firstPrepDone.sentence, promise: Promise.resolve(firstPrepDone) };
     } else if (firstPrepError && !(aborter && aborter.signal.aborted)) {
       log('TTS failed for the first sentence (' + firstPrepError.message + '), continuing with the next one.');
     }
     while (true) {
-      let sentence, blob;
+      let sentence, blob, audio = null;
       try {
         if (prefetch) {
-          sentence = prefetch.sentence;
-          blob = await prefetch.promise;
+          const item = await prefetch.promise;
           prefetch = null;
+          if (!item) continue;
+          sentence = item.sentence;
+          blob = item.blob;
+          audio = item.audio || null;
         } else {
           sentence = await nextSentence();
           if (!sentence) break;
           blob = await speakText(sentence, $('voice').value, $('size').value, $('format').value);
+          audio = await prepareAudioBuffer(blob);
         }
       } catch (e) {
         if (aborter && aborter.signal.aborted) break;
@@ -889,6 +912,7 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
       if (queue.length && !prefetch) {
         const ns = queue.shift();
         const p = speakText(ns, $('voice').value, $('size').value, $('format').value)
+          .then(async (b) => ({ sentence: ns, blob: b, audio: await prepareAudioBuffer(b) }))
           .catch((e) => { log('Prefetch TTS failed (' + e.message + '), that sentence will be skipped.'); return null; });
         prefetch = { sentence: ns, promise: p };
       }
@@ -901,7 +925,8 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
       liveBotSpeaking = true;
       if (!loggedFirstAudio) { loggedFirstAudio = true; log('Streaming: first audio playing after ' + Math.round(performance.now() - tStreamStart) + ' ms'); }
       try {
-        await playAudioBlob(blob);
+        if (audio) await playAudioBuffer(audio);
+        else await playAudioBlob(blob);
       } catch (e) {
         try {
           await $('player').play();
@@ -1009,7 +1034,7 @@ let liveLoudMs = 0, liveCooldownUntil = 0, liveDiscard = false;
 // turns.user_start.MinWordsUserTurnStartStrategy + SpeechTimeout stop 0.6s):
 // start needs 0.2s sustained loud; interrupting the bot needs 0.35s loud AND
 // at least 2 real (non-filler) words from interim transcription.
-const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.6, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
+const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.75, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
 let liveBotSpeaking = false, liveInterruptCandidate = false, liveInterruptLoudMs = 0, liveInterruptQuietMs = 0;
 let liveInterimText = '', livePendingWav = null, livePlayerWaiter = null, liveStartCandMs = 0;
 const FILLER_WORDS = new Set(['uh', 'uhm', 'um', 'umm', 'hmm', 'hm', 'ah', 'eh', 'er', 'err', 'mhm', 'mm', 'uh-huh', 'yeah', 'yep', 'yup', 'haha']);
