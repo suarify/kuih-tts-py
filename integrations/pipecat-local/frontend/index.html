@@ -120,11 +120,11 @@
     <div>
       <label for="llmPreset">LLM model preset (small, fast, local)</label>
       <select id="llmPreset">
-        <option value="" selected>Custom / current fields below</option>
+        <option value="">Custom / current fields below</option>
         <option value="lfm|lfm2.5-350m">LFM2.5-350M Q4_K_M (default)</option>
         <option value="custom|qwen2.5-0.5b-instruct">Qwen2.5-0.5B Instruct Q4_K_M</option>
         <option value="custom|smollm2-360m-instruct">SmolLM2-360M Instruct Q8_0</option>
-        <option value="custom|gemma-3-270m-it">Gemma 3 270M it Q8_0 (292 MB)</option>
+        <option value="custom|gemma-3-270m-it" selected>Gemma 3 270M it Q8_0 (292 MB) (default)</option>
       </select>
       <div class="hint">Presets set the provider and model name fields. Serve the matching GGUF with llama.cpp --alias set to that model name.</div>
     </div>
@@ -467,6 +467,7 @@ $('micBtn').addEventListener('click', async () => {
 let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liveAnalyser = null;
 let liveRecorder = null, liveChunks = [], liveTimer = null, liveRecording = false;
 let liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005;
+let liveInterimBusy = false, liveInterimTimer = 0, liveGen = 0;
 
 function setLiveStatus(t) { const el = $('liveStatus'); if (el) el.textContent = t; }
 
@@ -521,6 +522,22 @@ async function processSegment(blob) {
 }
 window.__processSegmentForTest = processSegment;
 
+async function liveInterimTranscribe(gen) {
+  if (liveInterimBusy || !liveChunks.length) return;
+  liveInterimBusy = true;
+  try {
+    const wav = await audioToWav16(new Blob(liveChunks));
+    const fd = new FormData();
+    fd.append('file', wav, 'segment.wav');
+    fd.append('engine', $('engine').value);
+    const r = await fetch(base() + '/api/transcribe', { method: 'POST', body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (gen !== liveGen || !liveActive) return;
+    if (r.ok && d.text) setLiveStatus('Live transcript: ' + d.text);
+  } catch (e) { /* interim partials are best-effort */ }
+  finally { liveInterimBusy = false; }
+}
+
 function liveTick() {
   if (!liveActive || !liveAnalyser) return;
   if (liveCtx && liveCtx.state === 'suspended') liveCtx.resume();
@@ -545,15 +562,21 @@ function liveTick() {
         liveRecording = false;
         if (liveActive) processSegment(new Blob(liveChunks));
       };
-      liveRecorder.start();
+      liveRecorder.start(1000);
       liveRecording = true;
+      liveGen++;
       liveStartedAt = now;
       liveLastLoud = now;
+      liveInterimTimer = now;
       log('Live: hearing you...');
       setLiveStatus('Hearing you... keep talking, pause when done');
     }
   } else {
     if (rms > threshold) liveLastLoud = now;
+    if (now - liveInterimTimer > 1500 && !liveInterimBusy) {
+      liveInterimTimer = now;
+      liveInterimTranscribe(liveGen);
+    }
     if (now - liveLastLoud > 650 && now - liveStartedAt > 400 && liveRecorder && liveRecorder.state === 'recording') {
       liveRecorder.stop();
     }
@@ -585,6 +608,7 @@ async function startLive() {
 
 function stopLive() {
   liveActive = false;
+  liveGen++;
   if (liveTimer) clearInterval(liveTimer);
   liveTimer = null;
   if (liveRecorder && liveRecorder.state === 'recording') {
@@ -630,6 +654,9 @@ $('llmPreset').addEventListener('change', (e) => {
   $('llmModel').value = parts[1];
   log('LLM preset applied: ' + parts[1] + ' via ' + parts[0] + '. Serve that GGUF with llama.cpp --alias ' + parts[1] + '.');
 });
+
+// Gemma is the default preset: apply it on load so provider and model fields match.
+document.getElementById('llmPreset').dispatchEvent(new Event('change', { bubbles: true }));
 
 loadOptions();
 </script>

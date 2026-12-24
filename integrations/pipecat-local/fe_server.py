@@ -92,7 +92,7 @@ def root():
     page = HERE / "frontend" / "index.html"
     if not page.exists():
         raise HTTPException(status_code=404, detail="frontend/index.html not found")
-    return FileResponse(page)
+    return FileResponse(page, headers={"Cache-Control": "no-store"})
 
 
 @app.get("/health")

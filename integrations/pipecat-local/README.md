@@ -135,7 +135,8 @@ can be captured with MediaRecorder while it plays.
 **Live conversation** mode turns the same hops into a continuous
 voice loop. Start it, speak, and pause: the browser segments your
 speech on silence (adaptive level threshold, 650 ms pause, with a live
-level meter and status line), transcribes the segment with the selected
+level meter, status line, and interim transcript updates while you
+speak), transcribes the segment with the selected
 Scicom engine, sends it to the selected LLM provider, and speaks the
 reply with the selected Kuih voice, then listens again. Listening
 pauses while the reply plays. Use headphones so speaker output is not
@@ -159,10 +160,10 @@ model name. File sizes are the published GGUF sizes checked Dec 2026.
 
 | Preset model name | Source repo | File | Size |
 | --- | --- | --- | --- |
-| `lfm2.5-350m` (default) | `LiquidAI/LFM2.5-350M-GGUF` | `LFM2.5-350M-Q4_K_M.gguf` | under 500 MB |
+| `lfm2.5-350m` | `LiquidAI/LFM2.5-350M-GGUF` | `LFM2.5-350M-Q4_K_M.gguf` | under 500 MB |
 | `qwen2.5-0.5b-instruct` | `Qwen/Qwen2.5-0.5B-Instruct-GGUF` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | 491 MB |
 | `smollm2-360m-instruct` | `HuggingFaceTB/SmolLM2-360M-Instruct-GGUF` | `smollm2-360m-instruct-q8_0.gguf` | under 500 MB |
-| `gemma-3-270m-it` | `ggml-org/gemma-3-270m-it-GGUF` | `gemma-3-270m-it-Q8_0.gguf` | 292 MB |
+| `gemma-3-270m-it` (default preset) | `ggml-org/gemma-3-270m-it-GGUF` | `gemma-3-270m-it-Q8_0.gguf` | 292 MB |
 
 Example for the Gemma option:
 
