@@ -227,14 +227,23 @@ async def chat(payload: dict):
             r.raise_for_status()
             data = r.json()
     except Exception as e:
-        raise HTTPException(
-            status_code=502,
-            detail=f"LLM endpoint unreachable at {base_url}: {e}",
-        )
+        # Live conversation must not die because llama.cpp is not up yet:
+        # answer with the built-in friendly responder and flag the fallback.
+        return {
+            "reply": _friendly_reply(text),
+            "provider": provider,
+            "fallback": True,
+            "llm_error": f"LLM endpoint unreachable at {base_url}: {e}"[:300],
+        }
     try:
         reply = data["choices"][0]["message"]["content"].strip()
     except Exception:
-        raise HTTPException(status_code=502, detail=f"Unexpected LLM response shape: {str(data)[:300]}")
+        return {
+            "reply": _friendly_reply(text),
+            "provider": provider,
+            "fallback": True,
+            "llm_error": f"Unexpected LLM response shape: {str(data)[:300]}",
+        }
     return {"reply": reply, "provider": provider, "model": model}
 
 

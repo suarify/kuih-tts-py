@@ -145,6 +145,10 @@ browser loop is a testing convenience; the Pipecat pipeline in
 `pipecat_app.py` is the realtime path when you need true streaming
 transports.
 
+If an LFM/custom LLM endpoint is unreachable, the tester server falls
+back to the built-in friendly reply and flags `fallback: true` in the
+response, so a live conversation never dies on a missing llama.cpp.
+
 Tester endpoints: `GET /api/options`, `POST /api/transcribe`
 (multipart audio plus `engine`), `POST /api/chat`
 (`text`, `provider`, `model`, `base_url`, `api_key`), and
