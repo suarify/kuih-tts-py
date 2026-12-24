@@ -95,6 +95,7 @@
     <div>
       <label for="voice">Kuih voice</label>
       <select id="voice"></select>
+      <div class="hint" id="voiceHint"></div>
     </div>
     <div>
       <label for="size">Kuih size</label>
@@ -239,12 +240,12 @@ if (location.protocol === 'http:' || location.protocol === 'https:') $('baseUrl'
 else $('baseUrl').value = 'http://localhost:8001';
 
 function fillVoices() {
-  const vs = $('voice'), prev = vs.value || 'yeeling';
+  const vs = $('voice'), prev = vs.value || 'yiklung';
   vs.innerHTML = '';
   for (const [key, name] of voiceData) {
     const o = document.createElement('option'); o.value = key; o.textContent = name; vs.appendChild(o);
   }
-  vs.value = voiceData.some(v => v[0] === prev) ? prev : 'yeeling';
+  vs.value = voiceData.some(v => v[0] === prev) ? prev : 'yiklung';
   fillSizes();
 }
 function fillSizes() {
@@ -255,6 +256,15 @@ function fillSizes() {
     const o = document.createElement('option'); o.value = s; o.textContent = s; ss.appendChild(o);
   }
   ss.value = entry[2].includes(prev) ? prev : entry[2][0];
+  const hint = $('voiceHint');
+  if (hint) {
+    const k = entry[0];
+    hint.textContent = (k === 'yeelian' || k === 'yiklung')
+      ? 'Hokkien only: best for Hanzi Hokkien text. Rojak replies in English or Melayu will sound wrong in this voice.'
+      : (k === 'yeelinghk' || k === 'yiklunghk')
+        ? 'Cantonese only: best for Cantonese Hanzi text.'
+        : 'Rojak voice: switches English, Melayu, Mandarin, Tamil (on Yashini/Yogeshan) and Singlish mid-sentence.';
+  }
 }
 $('voice').addEventListener('change', fillSizes);
 fillVoices();
