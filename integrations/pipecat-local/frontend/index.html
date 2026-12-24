@@ -57,6 +57,15 @@
   .badge { display: inline-block; padding: .15rem .65rem; border: 2px solid #16303d; border-radius: 22px 7px 18px 7px / 7px 18px 7px 22px; font-weight: 700; font-size: .8rem; margin-right: .4rem; }
   .badge-pipecat { background: #EDE9FF; color: #5B3DF0; }
   .badge-kuih { background: #FFE9E5; color: #c93a2c; }
+  details.card > summary { font-family: 'Architects Daughter', cursive; font-size: 1.15rem; font-weight: 700; cursor: pointer; list-style: none; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::before { content: '▸ '; color: #265c36; }
+  details.card[open] > summary::before { content: '▾ '; }
+  #kuihAvatar { margin: 1rem auto -0.4rem; position: relative; z-index: 1; }
+  .state-idle .mouth-smile, .state-idle .mouth-open { display: none; }
+  .state-listening .mouth-flat, .state-listening .mouth-open { display: none; }
+  .state-talking .mouth-flat, .state-talking .mouth-smile { display: none; }
+  .info-btn { width: 2.8rem; padding: .45rem 0; font-size: 1.15rem; line-height: 1; border-radius: 999px; }
   .modal-backdrop { position: fixed; inset: 0; background: rgba(22,48,61,.45); z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 1rem; }
   .modal-box { width: min(760px, 100%); }
   .live-user, .live-bot { white-space: pre-wrap; }
@@ -72,15 +81,8 @@
 <h1>Kuih Pipecat cascade tester</h1>
 <p class="sub">Live conversation first. Every pipeline choice lives behind the settings button.</p>
 <p><span class="badge badge-pipecat">⚡ Pipecat pipeline</span><span class="badge badge-kuih">Kuih TTS voice</span></p>
-<p class="links">
-  <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">GitHub (main)</a> ·
-  <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">GitHub (Python)</a> ·
-  <a href="https://suarify.github.io/kuih-tts/" target="_blank" rel="noopener">Live demo</a> ·
-  <a href="https://www.npmjs.com/package/@suarify/kuih-tts" target="_blank" rel="noopener">npm</a> ·
-  <a href="https://pypi.org/project/kuih-tts/" target="_blank" rel="noopener">PyPI</a>
-</p>
-<img class="hero-img" src="https://suarify-kuih-tts.static.hf.space/docs/screenshot-kuih.jpg" alt="Kuih TTS demo screenshot with character voices and live waveform" loading="lazy">
 <button id="settingsBtn" class="plain" type="button">⚙ Settings</button>
+<button id="infoBtn" class="plain info-btn" type="button" aria-label="More information" title="More information">ⓘ</button>
 
 <div class="card hidden" id="pipelineCard">
   <span class="stage">PIPELINE CHOICES</span>
@@ -111,19 +113,27 @@
         <option value="custom">Custom OpenAI-compatible</option>
       </select>
     </div>
-    <div>
+    <div id="llmModelWrap">
       <label for="llmModel">LLM model name</label>
-      <input type="text" id="llmModel" value="lfm2.5-350m">
+      <input type="text" id="llmModel" value="qwen2.5-0.5b-instruct">
     </div>
   </div>
   <div class="row">
-    <div>
-      <label for="llmBase">LLM base URL</label>
-      <input type="text" id="llmBase" value="http://localhost:8080/v1">
+    <div id="llmEndpointWrap">
+      <label for="llmEndpoint">LLM endpoint</label>
+      <select id="llmEndpoint">
+        <option value="llama-local" selected>llama.cpp · localhost:8080</option>
+        <option value="llama-docker">llama.cpp · Docker Compose (llm:8080)</option>
+        <option value="ollama">Ollama · localhost:11434</option>
+        <option value="openai">OpenAI API</option>
+        <option value="custom">Custom URL…</option>
+      </select>
+      <input type="text" id="llmBase" class="hidden" value="http://localhost:8080/v1" style="margin-top:.4rem">
+      <div class="hint" id="llmBaseHint">http://localhost:8080/v1</div>
     </div>
-    <div>
+    <div id="llmKeyWrap">
       <label for="llmKey">LLM API key</label>
-      <input type="password" id="llmKey" placeholder="local">
+      <input type="password" id="llmKey" placeholder="local (not needed for llama.cpp)">
     </div>
   </div>
   <div class="row">
@@ -149,9 +159,14 @@
       </select>
     </div>
     <div>
-      <label for="baseUrl">Tester server base URL</label>
-      <input type="text" id="baseUrl" value="">
-      <div class="hint">Defaults to this server. Set http://localhost:8001 if you opened this file directly.</div>
+      <label for="testerEndpoint">Tester server</label>
+      <select id="testerEndpoint">
+        <option value="this" selected>This server (auto)</option>
+        <option value="localhost">http://localhost:8001</option>
+        <option value="custom">Custom…</option>
+      </select>
+      <input type="text" id="baseUrl" class="hidden" value="" style="margin-top:.4rem">
+      <div class="hint" id="testerHint"></div>
     </div>
   </div>
   <label style="display:inline;font-weight:400"><input type="checkbox" id="recordPlayback"> Record Kuih playback while it plays</label>
@@ -169,17 +184,16 @@
         <option value="custom|smollm2-360m-instruct">SmolLM2-360M Instruct Q8_0</option>
         <option value="custom|gemma-3-270m-it">Gemma 3 270M it Q8_0 (292 MB)</option>
       </select>
-      <div class="hint">Presets set the provider and model name fields. Serve the matching GGUF with llama.cpp --alias set to that model name.</div>
+      <div class="hint">Presets set provider, model, and the llama.cpp endpoint below. Serve the matching GGUF with llama.cpp --alias set to that model name. In Docker Compose, switch LLM endpoint to “Docker Compose (llm:8080)”.</div>
     </div>
-    <div>
+    <div id="systemPromptWrap">
       <label for="systemPrompt">LLM system prompt (LFM/custom providers)</label>
       <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian assistant. Reply briefly in one or two short sentences, in the same language and style as the user. If the user writes Singlish or Manglish, reply in Singlish or Manglish too. Use simple clear words, be kind and encouraging, and never argue. If you do not know something, say so kindly and ask a simpler question.</textarea>
     </div>
   </div>
 </div>
 
-<div class="card">
-  <div id="kuihAvatar" class="state-idle" aria-hidden="true">
+<div id="kuihAvatar" class="state-idle" aria-hidden="true">
     <svg viewBox="0 0 200 150" role="img" aria-label="Animated kuih lapis mascot">
       <circle cx="100" cy="26" r="10" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
       <circle cx="100" cy="24" r="2.5" fill="#16303d"/>
@@ -194,23 +208,27 @@
         <g class="eye"><ellipse cx="125" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle class="pupil" cx="125" cy="78" r="4" fill="#16303d"/></g>
         <circle cx="56" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
         <circle cx="144" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
-        <ellipse class="mouth" cx="100" cy="96" rx="11" ry="6" fill="#7A2E22"/>
+        <path class="mouth mouth-flat" d="M90,99 L110,99" fill="none" stroke="#16303d" stroke-width="2.5" stroke-linecap="round"/>
+        <path class="mouth mouth-smile" d="M87,93 Q100,106 113,93" fill="none" stroke="#16303d" stroke-width="2.5" stroke-linecap="round"/>
+        <ellipse class="mouth mouth-open" cx="100" cy="96" rx="11" ry="6" fill="#7A2E22"/>
       </g>
     </svg>
-  </div>
+</div>
+
+<div class="card">
   <span class="stage">LIVE CONVERSATION</span>
   <p class="hint">Start listening, then talk normally. The browser segments your speech on silence,
   transcribes it with the selected Scicom engine, sends it to the selected LLM provider,
   and speaks the reply with Kuih, then listens again. Use headphones so the speaker output
-  is not picked up as your next turn. The dropdowns above choose every hop.</p>
+  is not picked up as your next turn. Settings (gear) choose every hop; tap a section heading below to expand it.</p>
   <button id="liveBtn" type="button">Start live conversation</button>
   <div class="hint" id="liveStatus">Mic idle.</div>
   <div style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
   <div id="liveLog"></div>
 </div>
 
-<div class="card hidden">
-  <span class="stage">1. INPUT AUDIO OR TEXT</span>
+<details class="card">
+  <summary>1. Input audio or text</summary>
   <label for="text">Seed text (used for TTS-only mode and the generated test clip)</label>
   <textarea id="text">Selamat pagi, saya dari Kuala Lumpur.</textarea>
   <div>
@@ -220,22 +238,22 @@
   </div>
   <audio id="inputPlayer" controls preload="none"></audio>
   <div class="hint" id="inputInfo">No input audio yet. Record, upload, or generate the test clip.</div>
-</div>
+</details>
 
-<div class="card hidden">
-  <span class="stage">2. TRANSCRIPT (SCICOM STT)</span>
+<details class="card">
+  <summary>2. Transcript (Scicom STT)</summary>
   <textarea id="transcript" placeholder="Transcription appears here. You can edit it before sending it to the LLM."></textarea>
   <button id="transcribeBtn" class="plain" type="button">Transcribe input audio</button>
-</div>
+</details>
 
-<div class="card hidden">
-  <span class="stage">3. LLM REPLY</span>
+<details class="card">
+  <summary>3. LLM reply</summary>
   <textarea id="reply" placeholder="LLM reply appears here. You can edit it before speaking."></textarea>
   <button id="chatBtn" class="plain" type="button">Ask LLM</button>
-</div>
+</details>
 
-<div class="card hidden">
-  <span class="stage">4. KUIH SPEECH</span>
+<details class="card">
+  <summary>4. Kuih speech</summary>
   <div>
     <button id="speakBtn" type="button">Speak reply with Kuih</button>
     <a id="downloadLink" class="download hidden" href="#" download="kuih-speech.wav">Download audio</a>
@@ -245,12 +263,12 @@
   <div class="hint">Playback recording (when ticked above):</div>
   <audio id="recPlayer" controls preload="none"></audio>
   <a id="recDownload" class="download hidden" href="#" download="kuih-playback-recording.webm">Download recording</a>
-</div>
+</details>
 
-<div class="card">
-  <h3 style="margin-top:0">Cascade log</h3>
+<details class="card">
+  <summary>Cascade log</summary>
   <div id="log">Ready. Pick a mode, then Run full cascade.</div>
-</div>
+</details>
 
 <div id="settingsModal" class="hidden modal-backdrop">
   <div class="modal-box">
@@ -258,6 +276,27 @@
       <button id="settingsClose" class="plain" type="button" style="float:right">×</button>
       <span class="stage">SETTINGS</span>
       <div id="settingsBox"></div>
+    </div>
+  </div>
+</div>
+
+<div id="infoModal" class="hidden modal-backdrop">
+  <div class="modal-box">
+    <div class="card" style="margin:0">
+      <button id="infoClose" class="plain" type="button" style="float:right">×</button>
+      <span class="stage">MORE INFORMATION</span>
+      <h3 style="margin:.4rem 0 .2rem">Kuih Pipecat voice bot tester</h3>
+      <p class="hint" style="margin-top:0">Talk normally and the bot listens, transcribes with Scicom STT, thinks with the selected LLM, and speaks back with Kuih — then listens again. Use headphones so speaker output is not picked up as your next turn. The kuih lapis above the live box shows the state: flat mouth when idle, smile while listening, open mouth while talking.</p>
+      <p class="hint"><strong>Settings in one line each:</strong> Scicom Transducer is the default ASR engine (CTC is the alternative). LLM endpoint presets cover llama.cpp on localhost, llama.cpp in Docker Compose, Ollama, the OpenAI API, or a custom URL — Friendly and Echo need no server at all. Kuih voices: Yiklun (default) and the other rojak voices switch English, Melayu, Mandarin and Singlish mid-sentence; Yiklung/Yeelian are Hokkien-only and Yeeling/Yiklung (Cantonese) are Cantonese-only, and the server automatically falls back to a rojak voice for non-Hanzi text in those voices. <strong>Save</strong> reloads options, restarts the live conversation if it was running, and closes this settings panel after 1.5 seconds.</p>
+      <p class="hint"><strong>Run it:</strong> locally with <code>uvicorn fe_server:app --port 8001</code> plus llama.cpp on 8080 for the Qwen preset, or all-in-Docker with <code>docker compose up -d --build</code> in <code>integrations/pipecat-local/</code> (download the Qwen GGUF into <code>models/llm/</code> first, then pick the Docker Compose endpoint preset). The 1–4 sections and the cascade log below are collapsed by default — tap a heading to expand a hop and test it manually.</p>
+      <p class="links">
+        <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">GitHub (main)</a> ·
+        <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">GitHub (Python)</a> ·
+        <a href="https://suarify.github.io/kuih-tts/" target="_blank" rel="noopener">Live demo</a> ·
+        <a href="https://www.npmjs.com/package/@suarify/kuih-tts" target="_blank" rel="noopener">npm</a> ·
+        <a href="https://pypi.org/project/kuih-tts/" target="_blank" rel="noopener">PyPI</a>
+      </p>
+      <img class="hero-img" src="https://suarify-kuih-tts.static.hf.space/docs/screenshot-kuih.jpg" alt="Kuih TTS demo screenshot with character voices and live waveform" loading="lazy">
     </div>
   </div>
 </div>
@@ -289,8 +328,58 @@ let voiceData = VOICE_FALLBACK;
 function base() { return $('baseUrl').value.replace(/\/+$/, ''); }
 function log(msg) { logEl.textContent += '\n' + msg; }
 function logSet(msg) { logEl.textContent = msg; }
-if (location.protocol === 'http:' || location.protocol === 'https:') $('baseUrl').value = location.origin;
-else $('baseUrl').value = 'http://localhost:8001';
+const LLM_ENDPOINTS = {
+  'llama-local': 'http://localhost:8080/v1',
+  'llama-docker': 'http://llm:8080/v1',
+  'ollama': 'http://localhost:11434/v1',
+  'openai': 'https://api.openai.com/v1',
+};
+function applyLlmEndpoint() {
+  const v = $('llmEndpoint').value;
+  const hint = $('llmBaseHint');
+  if (v === 'custom') {
+    $('llmBase').classList.remove('hidden');
+    if (hint) hint.textContent = 'Any OpenAI-compatible base URL, ending in /v1.';
+  } else {
+    $('llmBase').value = LLM_ENDPOINTS[v];
+    $('llmBase').classList.add('hidden');
+    if (hint) hint.textContent = LLM_ENDPOINTS[v];
+  }
+}
+function syncLlmEndpointFromBase() {
+  const cur = $('llmBase').value.replace(/\/+$/, '');
+  for (const [k, url] of Object.entries(LLM_ENDPOINTS)) {
+    if (url === cur) { $('llmEndpoint').value = k; applyLlmEndpoint(); return; }
+  }
+  $('llmEndpoint').value = 'custom';
+  applyLlmEndpoint();
+}
+function applyTesterEndpoint() {
+  const v = $('testerEndpoint').value;
+  const hint = $('testerHint');
+  if (v === 'custom') {
+    $('baseUrl').classList.remove('hidden');
+    if (hint) hint.textContent = 'Type the tester server URL, e.g. http://localhost:8001';
+    return;
+  }
+  $('baseUrl').classList.add('hidden');
+  $('baseUrl').value = v === 'localhost' ? 'http://localhost:8001' : ((location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : 'http://localhost:8001');
+  if (hint) hint.textContent = $('baseUrl').value;
+}
+function updateLlmFieldsVisibility() {
+  const needs = $('provider').value === 'lfm' || $('provider').value === 'custom';
+  for (const id of ['llmModelWrap', 'llmEndpointWrap', 'llmKeyWrap', 'systemPromptWrap']) {
+    const el = $(id);
+    if (el) el.style.display = needs ? '' : 'none';
+  }
+}
+applyTesterEndpoint();
+applyLlmEndpoint();
+$('llmEndpoint').addEventListener('change', applyLlmEndpoint);
+$('testerEndpoint').addEventListener('change', applyTesterEndpoint);
+$('provider').addEventListener('change', updateLlmFieldsVisibility);
+$('llmBase').addEventListener('input', () => { const h = $('llmBaseHint'); if (h && $('llmEndpoint').value === 'custom') h.textContent = $('llmBase').value; });
+updateLlmFieldsVisibility();
 
 function fillVoices() {
   const vs = $('voice'), prev = vs.value || 'yiklun';
@@ -331,7 +420,7 @@ async function loadOptions() {
       voiceData = d.voices.map(v => [v.key, v.name, v.sizes]);
       fillVoices();
     }
-    if (d.llm_default_base_url) $('llmBase').value = d.llm_default_base_url;
+    if (d.llm_default_base_url) { $('llmBase').value = d.llm_default_base_url; syncLlmEndpointFromBase(); }
     if (d.llm_default_model) $('llmModel').value = d.llm_default_model;
     logSet('Options loaded: ' + voiceData.length + ' voices. Ready.');
   } catch (e) {
@@ -921,7 +1010,12 @@ function closeSettings() {
 $('settingsBtn').addEventListener('click', openSettings);
 $('settingsClose').addEventListener('click', closeSettings);
 $('settingsModal').addEventListener('click', (e) => { if (e.target.id === 'settingsModal') closeSettings(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSettings(); });
+function openInfo() { $('infoModal').classList.remove('hidden'); }
+function closeInfo() { $('infoModal').classList.add('hidden'); }
+$('infoBtn').addEventListener('click', openInfo);
+$('infoClose').addEventListener('click', closeInfo);
+$('infoModal').addEventListener('click', (e) => { if (e.target.id === 'infoModal') closeInfo(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSettings(); closeInfo(); } });
 async function saveSettings() {
   const btn = $('saveSettingsBtn');
   if (!btn || btn.disabled) return;
@@ -952,10 +1046,13 @@ $('llmPreset').addEventListener('change', (e) => {
   const parts = v.split('|');
   $('provider').value = parts[0];
   $('llmModel').value = parts[1];
-  log('LLM preset applied: ' + parts[1] + ' via ' + parts[0] + '. Serve that GGUF with llama.cpp --alias ' + parts[1] + '.');
+  $('llmEndpoint').value = 'llama-local';
+  applyLlmEndpoint();
+  updateLlmFieldsVisibility();
+  log('LLM preset applied: ' + parts[1] + ' via ' + parts[0] + ' at ' + $('llmBase').value + '. Serve that GGUF with llama.cpp --alias ' + parts[1] + '.');
 });
 
-// Gemma is the default preset: apply it on load so provider and model fields match.
+// Qwen2.5-0.5B is the default preset: apply it on load so provider, model, and endpoint fields match.
 document.getElementById('llmPreset').dispatchEvent(new Event('change', { bubbles: true }));
 
 loadOptions();
