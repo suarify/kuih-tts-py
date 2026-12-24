@@ -18,6 +18,7 @@ import io
 import json
 import os
 import re
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -31,6 +32,12 @@ from fastapi.responses import FileResponse, Response
 
 from kuih_tts import SAMPLE_RATE, list_voices, load_tts, resolve_voice
 from scicom_stt import ScicomTransducerSTTService
+
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    except Exception:
+        pass
 
 HERE = Path(__file__).resolve().parent
 CTC_REPO = "Scicom-intl/Tiny-Malaysian-STT-CTC"
@@ -170,7 +177,7 @@ async def warmup(payload: dict):
         try:
             import httpx
 
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with httpx.AsyncClient(timeout=2.5) as client:
                 r = await client.get(f"{base_url}/models")
                 r.raise_for_status()
             result["llm_ms"] = int((time.time() - t0) * 1000)
@@ -178,7 +185,7 @@ async def warmup(payload: dict):
         except Exception as e:
             result["llm"] = "unreachable"
             result["llm_error"] = str(e)[:200]
-    print(f"[warmup] {result}", flush=True)
+    print(str(result).encode("ascii", "backslashreplace").decode("ascii"), flush=True)
     return result
 
 
@@ -402,11 +409,12 @@ def _messages_with_history(payload, system_prompt, text):
 
 
 def _log_llm_request(provider, model, base_url, system_prompt, text, extra=""):
-    print(
+    line = (
         f"[llm-request] provider={provider} model={model} base={base_url} "
-        f"system_chars={len(system_prompt)}{extra} user={text[:120]!r}",
-        flush=True,
+        f"system_chars={len(system_prompt)}{extra} user={text[:120]!r}"
     )
+    # Never let logging crash a chat turn (cp1252 consoles choke on Hanzi):
+    print(line.encode("ascii", "backslashreplace").decode("ascii"), flush=True)
 
 
 @app.post("/api/chat")

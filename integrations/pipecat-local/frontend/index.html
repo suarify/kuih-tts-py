@@ -733,36 +733,52 @@ const FILLER_VARIANTS = [
   'Tunggu jap.',
   'Hmm, jap ya.',
 ];
-let fillerCache = { key: null, blobs: [], chain: null, controller: null };
+let fillerCache = { key: null, blobs: [], promises: [], controller: null, voice: null, size: null };
 let fillerIndex = 0;
 function fillerKey() { return $('voice').value + '|' + $('size').value; }
-function prefetchFillerClips() {
+function ensureFillerClip(i) {
   const key = fillerKey();
-  if (fillerCache.key === key && fillerCache.chain) return fillerCache.chain;
-  const controller = new AbortController();
-  const voice = $('voice').value, size = $('size').value;
-  fillerCache = { key, blobs: FILLER_VARIANTS.map(() => null), chain: null, controller };
-  const chain = (async () => {
-    for (let i = 0; i < FILLER_VARIANTS.length; i++) {
-      if (controller.signal.aborted || fillerCache.key !== key) break;
-      try {
-        const b = await speakText(FILLER_VARIANTS[i], voice, size, 'wav', controller.signal);
-        if (fillerCache.key === key) fillerCache.blobs[i] = b;
-      } catch (e) { break; }
-    }
-    return fillerCache.blobs;
-  })();
-  fillerCache.chain = chain;
-  return chain;
+  if (fillerCache.key !== key) {
+    fillerCache = {
+      key, voice: $('voice').value, size: $('size').value,
+      blobs: FILLER_VARIANTS.map(() => null),
+      promises: FILLER_VARIANTS.map(() => null),
+      controller: new AbortController(),
+    };
+  }
+  if (fillerCache.blobs[i] || fillerCache.promises[i]) return fillerCache.promises[i];
+  const p = speakText(FILLER_VARIANTS[i], fillerCache.voice, fillerCache.size, 'wav', fillerCache.controller.signal)
+    .then((b) => { if (fillerCache.key === key) fillerCache.blobs[i] = b; return b; })
+    .catch(() => { if (fillerCache.key === key) fillerCache.promises[i] = null; return null; });
+  fillerCache.promises[i] = p;
+  return p;
+}
+// Only the first two variants are synthesized up front: synthesizing all 9 at
+// live start competes with the LLM/TTS for CPU and makes early turns slow.
+// Remaining variants are synthesized lazily, one ahead of rotation.
+function prefetchFillerClips() {
+  const p0 = ensureFillerClip(0);
+  ensureFillerClip(1);
+  return p0;
 }
 async function getFillerBlob(timeoutMs) {
   prefetchFillerClips();
-  const idx = fillerIndex % FILLER_VARIANTS.length;
-  fillerIndex++;
-  if (fillerCache.blobs[idx]) return fillerCache.blobs[idx];
+  const findReady = () => {
+    for (let k = 0; k < FILLER_VARIANTS.length; k++) {
+      const idx = (fillerIndex + k) % FILLER_VARIANTS.length;
+      if (fillerCache.blobs[idx]) {
+        fillerIndex = idx + 1;
+        ensureFillerClip(fillerIndex % FILLER_VARIANTS.length);
+        return fillerCache.blobs[idx];
+      }
+    }
+    return null;
+  };
+  let b = findReady();
+  if (b) return b;
+  ensureFillerClip(fillerIndex % FILLER_VARIANTS.length);
   await new Promise((r) => setTimeout(r, timeoutMs));
-  if (fillerCache.blobs[idx]) return fillerCache.blobs[idx];
-  return fillerCache.blobs.find(Boolean) || null;
+  return findReady();
 }
 window.__streamHelpersForTest = {
   splitSentences, takeLongClause, getFillerBlob,
@@ -985,7 +1001,7 @@ let liveLoudMs = 0, liveCooldownUntil = 0, liveDiscard = false;
 // turns.user_start.MinWordsUserTurnStartStrategy + SpeechTimeout stop 0.6s):
 // start needs 0.2s sustained loud; interrupting the bot needs 0.35s loud AND
 // at least 2 real (non-filler) words from interim transcription.
-const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.9, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
+const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.8, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
 let liveBotSpeaking = false, liveInterruptCandidate = false, liveInterruptLoudMs = 0, liveInterruptQuietMs = 0;
 let liveInterimText = '', livePendingWav = null, livePlayerWaiter = null, liveStartCandMs = 0;
 const FILLER_WORDS = new Set(['uh', 'uhm', 'um', 'umm', 'hmm', 'hm', 'ah', 'eh', 'er', 'err', 'mhm', 'mm', 'uh-huh', 'yeah', 'yep', 'yup', 'haha']);

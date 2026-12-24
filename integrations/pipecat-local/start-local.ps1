@@ -114,6 +114,7 @@ if ($Llama -and $Gguf) {
 }
 
 # --- start tester server ---
+$env:PYTHONIOENCODING = 'utf-8'
 Write-Host "Starting tester server (fe_server) on 8001 with $Python"
 Start-Process -FilePath $Python -WindowStyle Hidden -WorkingDirectory $Root -ArgumentList @(
     '-m', 'uvicorn', 'fe_server:app', '--host', '127.0.0.1', '--port', '8001'
