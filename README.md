@@ -3,7 +3,7 @@
 Malaysian rojak text-to-speech in Python. Runs Suarify's Kuih TTS ONNX
 voices locally (24 kHz mono): Singlish, Bahasa Malaysia, Mandarin, code
 switching, experimental Tamil on Yashini/Yogeshan, and pure-Hokkien
-Yeelian/Yiklung. No server; models are public on Hugging Face and download
+Yeelian/Yiklung, and pure-Cantonese Yeeling HK/Yiklung HK. No server; models are public on Hugging Face and download
 automatically on first use.
 
 This is the Python package. The JavaScript/browser package with the same
@@ -68,6 +68,8 @@ kuih-tts --list
 | Yogeshan (+ Tamil) | 1M · 2M · 9M | 0.041 · 24.3× · 0.054 · 18.6× · 0.054 · 18.6× |
 | Yeelian (+ Hokkien) | 1M · 9M | 0.045 · 22.5× · 0.044 · 22.9× realtime |
 | Yiklung (+ Hokkien) | 1M · 9M | 0.056 · 17.8× · 0.076 · 13.2× realtime |
+| Yeeling HK (+ Cantonese) | 1M · 9M | 0.033 · 30.1× · 0.046 · 21.8× realtime |
+| Yiklung HK (+ Cantonese) | 9M | 0.053 · 18.7× realtime |
 
 \*Local graph inference on 1 CPU thread (median), excluding frontend, EQ
 post-filter and startup.
@@ -83,4 +85,5 @@ Hugging Face on first Hokkien use and caches under `~/.cache/kuih_tts/`
 - Mandarin tone 2 may not rise enough; check numbers, negation and language switches by ear.
 - Tamil script support on Yashini/Yogeshan is experimental (script romanized into Malay letter rules); in this Python package Tamil-script romanization also applies to the other rojak voices.
 - Yeelian/Yiklung take Hokkien in Hanzi; simplified-only characters missing from the dictionary raise an error (same as the reference synth scripts).
+- Yeeling HK/Yiklung HK take Cantonese in Hanzi (OpenCC s2hk + ToJyutping); unknown Han characters raise an error. Cantonese is not mixed into the rojak voices.
 - Synthetic speech should be disclosed to listeners.

@@ -39,6 +39,7 @@ def _load_module(name, path: Path):
 _rojak_mod = None
 _local_mod = None
 _hokkien_mod = None
+_cantonese_mod = None
 
 
 def _rojak_modules():
@@ -55,6 +56,13 @@ def _hokkien_module():
         _ensure_hokkien_dicts()
         _hokkien_mod = _load_module("kuih_hokkien_layer", FRONTEND / "hokkien_layer.py")
     return _hokkien_mod
+
+
+def _cantonese_module():
+    global _cantonese_mod
+    if _cantonese_mod is None:
+        _cantonese_mod = _load_module("kuih_cantonese_layer", FRONTEND / "cantonese_layer.py")
+    return _cantonese_mod
 
 
 def _ensure_hokkien_dicts(token=None):
@@ -128,7 +136,7 @@ def _chunk_ids(ids, vocab):
 class KuihTTS:
     """One loaded Kuih voice (frontend + ONNX session)."""
 
-    def __init__(self, key, info, size_key, cfg, session, frontend, hokkien=None):
+    def __init__(self, key, info, size_key, cfg, session, frontend, hokkien=None, cantonese=None):
         self.voice = key
         self.size = size_key
         self.cfg = cfg
@@ -136,6 +144,7 @@ class KuihTTS:
         self.session = session
         self.frontend = frontend      # RojakG2P instance (rojak) or None
         self.hokkien = hokkien        # (HokkienG2P, module, vocab) or None
+        self.cantonese = cantonese    # (CantoneseG2P, module, vocab) or None
         self.sample_rate = SAMPLE_RATE
 
     @classmethod
@@ -148,7 +157,13 @@ class KuihTTS:
             cfg = replace(cfg, repo=model, file=file or cfg.file)
         path = local_path or _ensure_model(cfg, token=hf_token)
         session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
-        if info["hokkien"]:
+        if info.get("cantonese"):
+            cl = _cantonese_module()
+            vocab = cl.extend_vocab(
+                json.loads((FRONTEND / "vocab_v11.json").read_text(encoding="utf-8"))["vocab"])
+            frontend = cl.CantoneseG2P()
+            inst = cls(key, info, size_key, cfg, session, None, None, cantonese=(frontend, cl, vocab))
+        elif info["hokkien"]:
             hl = _hokkien_module()
             vocab = hl.extend_vocab(
                 json.loads((FRONTEND / "vocab_v11.json").read_text(encoding="utf-8"))["vocab"])
@@ -160,7 +175,7 @@ class KuihTTS:
             inst = cls(key, info, size_key, cfg, session, g, None)
         if warmup:
             try:
-                warm = "汝食飽未？" if info["hokkien"] else "Selamat pagi."
+                warm = "你今日食咗飯未呀？" if info.get("cantonese") else "汝食飽未？" if info["hokkien"] else "Selamat pagi."
                 inst.synth_chunk(inst.phonemize(warm)[0])
             except Exception as e:  # noqa: BLE001 - warm-up is best-effort
                 print(f"KuihTTS: warm-up synthesis failed: {e}", file=sys.stderr)
@@ -173,6 +188,8 @@ class KuihTTS:
     # -- tokenisation -----------------------------------------------------
     def phonemize(self, text):
         """Text -> list of token-id chunks (one per sentence, <=512 tokens)."""
+        if self.cantonese:
+            return self._phonemize_units(text, self.cantonese)
         if self.hokkien:
             return self._phonemize_hokkien(text)
         _, local_mod = _rojak_modules()
@@ -185,7 +202,10 @@ class KuihTTS:
         return [c for c in out if len(c) > 2]
 
     def _phonemize_hokkien(self, text):
-        frontend, hl, vocab = self.hokkien
+        return self._phonemize_units(text, self.hokkien)
+
+    def _phonemize_units(self, text, bundle):
+        frontend, hl, vocab = bundle
         _, local_mod = _rojak_modules()
         out = []
         for sentence in _split_sentences(text) or [""]:

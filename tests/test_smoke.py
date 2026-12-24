@@ -14,13 +14,17 @@ from kuih_tts.core import _rojak_modules
 
 def test_registry():
     voices = list_voices()
-    assert len(voices) == 10
+    assert len(voices) == 12
     assert resolve_voice("lenglui")[2] == "2m"
     assert resolve_voice("yeeling")[2] == "1m"
     assert resolve_voice("yeelian")[2] == "1m"
     assert resolve_voice("yiklung", "9m")[3].file == "yiklung_v1_int8.onnx"
     assert resolve_model("yeeling", size="9m")["repo"].endswith("9mb-v0.2")
     assert resolve_model("yeeling", size="9m")["file"] == "yeeling_v0.2_int8.onnx"
+    assert resolve_voice("yeelinghk")[2] == "1m"
+    assert resolve_voice("yiklunghk")[2] == "9m"
+    assert resolve_model("yeelinghk", size="9m")["file"] == "yeeling-hk_v1_int8.onnx"
+    assert resolve_model("yiklunghk")["repo"].endswith("cantonese-9mb-v0.1")
     assert resolve_model("yana", size="9m")["file"] == "yana_v1_int8.onnx"
 
 

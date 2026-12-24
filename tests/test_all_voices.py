@@ -16,10 +16,11 @@ from kuih_tts import list_voices, speak
 
 ROJAK = "我帮你check一下，kalau boleh, I call you back later lah."
 HOKKIEN = "汝今仔日欲去佗位？"
+CANTONESE = "你今日食咗飯未呀？我哋聽日一齊去飲茶，好唔好？"
 
 passed = failed = 0
 for v in list_voices():
-    text = HOKKIEN if v["hokkien"] else ROJAK
+    text = CANTONESE if v.get("cantonese") else HOKKIEN if v["hokkien"] else ROJAK
     for size in v["sizes"]:
         t0 = time.time()
         try:

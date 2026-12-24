@@ -1,7 +1,7 @@
 """Kuih TTS voice registry (mirror of the JS package's src/voices.js).
 
 Repositories are public on Hugging Face, named
-kuih-tts-<voice>-<rojak|rojak-tamil|hokkien>-<1mb|2mb|9mb>-v0.1.
+kuih-tts-<voice>-<rojak|rojak-tamil|hokkien|cantonese>-<1mb|2mb|9mb>-v0.1.
 Standardized local names are kuih-tts-<size>-<voice>-<version>.
 RTF/speed are local graph-inference measurements (1 thread, median).
 """
@@ -94,6 +94,18 @@ VOICES = {
                     "9m": SizeCfg(_repo("yiklung", "hokkien", "9mb"), "yiklung_v1_int8.onnx",
                                   9271074, 0.0, False, 0.076, 13.2),
                 }},
+    "yeelinghk": {"name": "Yeeling HK", "gender": "female", "tamil": False, "hokkien": False, "cantonese": True,
+                  "sizes": {
+                      "1m": SizeCfg(_repo("yeeling", "cantonese", "1mb"), "kuih-tts-yeeling-cantonese-1mb-v0.1.onnx",
+                                    986120, 0.0, False, 0.033, 30.1),
+                      "9m": SizeCfg(_repo("yeeling", "cantonese", "9mb"), "yeeling-hk_v1_int8.onnx",
+                                    9270946, 0.0, False, 0.046, 21.8),
+                  }},
+    "yiklunghk": {"name": "Yiklung HK", "gender": "male", "tamil": False, "hokkien": False, "cantonese": True,
+                  "sizes": {
+                      "9m": SizeCfg(_repo("yiklung", "cantonese", "9mb"), "yiklung-hk_v1_int8.onnx",
+                                    9271074, 0.0, False, 0.053, 18.7),
+                  }},
 }
 
 VOICE_ALIASES = {"lenglui": "yeeling", "lengchai": "yiklun"}
@@ -124,7 +136,7 @@ def list_voices():
     for key, info in VOICES.items():
         out.append({
             "key": key, "name": info["name"], "gender": info["gender"],
-            "tamil": info["tamil"], "hokkien": info["hokkien"],
+            "tamil": info["tamil"], "hokkien": info["hokkien"], "cantonese": info.get("cantonese", False),
             "sizes": {s: {"repo": c.repo, "file": c.file, "bytes": c.bytes, "pitch": c.pitch,
                           "eq": c.eq, "rtf": c.rtf, "speed_x": c.speed_x, "card": c.card}
                       for s, c in info["sizes"].items()},
