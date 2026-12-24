@@ -460,6 +460,7 @@ async def chat(payload: dict):
         "temperature": 0.7,
         "top_p": 0.9,
         "repeat_penalty": 1.15,
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     try:
         async with httpx.AsyncClient(timeout=120) as client:
@@ -548,6 +549,7 @@ async def chat_stream(payload: dict):
             "temperature": 0.7,
             "top_p": 0.9,
             "repeat_penalty": 1.15,
+            "chat_template_kwargs": {"enable_thinking": False},
         }
         import httpx
 

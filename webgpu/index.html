@@ -96,6 +96,19 @@
       </select>
     </div>
   </div>
+  <div class="row">
+    <div>
+      <label for="asrModel">ASR (Whisper ONNX, Malay-forced)</label>
+      <select id="asrModel">
+        <option value="onnx-community/whisper-small" selected>Whisper-small — best Malay/code-switch, ~1 GB download</option>
+        <option value="onnx-community/whisper-base">Whisper-base — faster, weaker Malay</option>
+      </select>
+    </div>
+    <div>
+      <label>Thinking mode</label>
+      <label style="display:inline;font-weight:400"><input type="checkbox" id="thinkingToggle"> Enable thinking (deeper reasoning, slower; off = fast direct replies)</label>
+    </div>
+  </div>
   <button id="loadBtn" type="button">Load models</button>
   <div id="loadRow" class="hidden"><span class="spinner" aria-hidden="true"></span><span id="loadText">Loading…</span></div>
   <div class="bar"><div id="loadBar"></div></div>
@@ -253,21 +266,22 @@ async function loadAllModels() {
     setLoad(0.60, 'Warming up LLM generation (compiling shaders, can take a minute)…');
     try {
       await llmEngine.chat.completions.create({
-        messages: [{ role: 'user', content: 'Hi' }], max_tokens: 8, temperature: 0,
+        messages: [{ role: 'user', content: 'Hi' }], max_tokens: 8, temperature: 0, enable_thinking: false,
       });
       log('LLM generation warmed up.');
     } catch (e) {
       log('LLM warmup generation failed (non-fatal): ' + e.message);
     }
 
-    setLoad(0.62, 'Loading ASR (Whisper-base ONNX, WebGPU with WASM fallback)…');
+    const asrModel = $('asrModel').value;
+    setLoad(0.62, 'Loading ASR (' + asrModel + ' ONNX, WebGPU with WASM fallback)…');
     const tf = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2/+esm');
     try {
-      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { device: 'webgpu', dtype: 'fp32' });
+      asrPipe = await tf.pipeline('automatic-speech-recognition', asrModel, { device: 'webgpu', dtype: 'fp32' });
       log('ASR ready (WebGPU).');
     } catch (e) {
       log('ASR WebGPU failed (' + e.message + '), retrying on WASM…');
-      asrPipe = await tf.pipeline('automatic-speech-recognition', 'onnx-community/whisper-base', { device: 'wasm', dtype: 'q8' });
+      asrPipe = await tf.pipeline('automatic-speech-recognition', asrModel, { device: 'wasm', dtype: 'q8' });
       log('ASR ready (WASM).');
     }
 
@@ -405,6 +419,7 @@ async function askAndSpeak(userText, bubbleEl) {
     try {
       const chunks = await llmEngine.chat.completions.create({
         messages, stream: true, temperature: 0.7, top_p: 0.9, max_tokens: 220,
+        enable_thinking: $('thinkingToggle').checked,
       });
       for await (const chunk of chunks) {
         if (myGen !== generationId) break;

@@ -7,7 +7,7 @@ beyond a static file server. Everything runs on your machine:
 | Stage | Implementation |
 | --- | --- |
 | LLM (conversational) | [WebLLM](https://github.com/mlc-ai/web-llm) on WebGPU. Default **Qwen3-1.7B q4f32/q4f16** (multilingual, ~2.0–2.6 GB VRAM; variant auto-picked from shader-f16 support); selectable alternatives: Gemma 4 E2B (smartest, ~3.4 GB VRAM, needs a shader-f16 GPU for q4f16 and its Xet-backed shards can fail Cache.add on some networks), Gemma 3 1B, Qwen2.5-0.5B. |
-| ASR | Whisper-base ONNX via Transformers.js (`onnx-community/whisper-base`, fp32 on WebGPU — q8 WebGPU sessions proved unreliable on some drivers — with q8 WASM fallback). Language is forced to Malay, which measurably helps on short Malay/Manglish clips; English code-switches still come through. |
+| ASR | Whisper-small ONNX via Transformers.js (`onnx-community/whisper-small`, fp32 on WebGPU — q8 WebGPU sessions proved unreliable on some drivers — with q8 WASM fallback), language forced to Malay. Whisper-base is selectable for speed; on Malay/English code-switch test sentences small was dramatically better (e.g. “client”/“report” correct), though “pukul” still garbled on the test voice. |
 | TTS | Kuih 1MB Fast voices via `@suarify/kuih-tts` (onnxruntime-web, WebGPU provider with WASM fallback). |
 | Live loop | Continuous mic capture in the page: 500 ms pre-roll, VAD start hysteresis, 750 ms endpoint, talk-over-the-bot interruption (loud sustained speech stops playback + generation). |
 
@@ -42,11 +42,20 @@ text box under the live card tests LLM→TTS without a microphone.
 
 ## Notes and limits (v1)
 
-- **ASR accuracy:** Whisper-base (multilingual) is a compromise for a
-  pure-browser build. Scicom's Malay-specialized models have no ONNX
-  export for Transformers.js, and Mesolitica's Malay Whisper checkpoints
-  are PyTorch-only. If Malay accuracy matters more, use the server
-  tester in `integrations/pipecat-local/` (Scicom sherpa-onnx there).
+- **Thinking mode:** the checkbox (off by default) passes
+  `enable_thinking` to WebLLM. Thinking models (Qwen3/Gemma 4) otherwise
+  burn the token budget on reasoning — Qwen3-0.6B returned empty replies
+  with thinking on in our tests — so leave it off for fast voice replies.
+  The server tester likewise sends `chat_template_kwargs:
+  {"enable_thinking": false}` to llama.cpp.
+- **ASR accuracy:** Whisper (even small) is a compromise for a
+  pure-browser build: Scicom's Malay-specialized sherpa-onnx models have
+  no usable browser WASM build with swappable model files (upstream
+  WASM demos bake in a specific model), and Mesolitica's Malay Whisper
+  checkpoints are PyTorch-only (no ONNX export). If Malay accuracy
+  matters more, use the server tester in
+  `integrations/pipecat-local/` (Scicom sherpa-onnx there, which was
+  word-perfect on the same clean test sentences).
 - **No interim transcripts:** Whisper here runs per finished segment;
   the live interim display from the server tester is not included.
 - **Interruption** uses a simpler loud-sustained (700 ms) gate instead
