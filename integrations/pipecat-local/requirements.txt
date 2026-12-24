@@ -1,0 +1,3 @@
+kuih-tts
+pipecat-ai[local]>=1.19,<2
+sherpa-onnx
