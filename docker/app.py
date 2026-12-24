@@ -19,15 +19,26 @@ is set, requests must send it as a Bearer token.
 """
 import io
 import os
+from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from kuih_tts import SAMPLE_RATE, list_voices, load_tts, resolve_voice
 from kuih_tts.voices import VOICES
 
 app = FastAPI(title="Kuih TTS OpenAI-compatible server")
+
+# Local tester UIs commonly run on another port or from a file, so allow
+# cross-origin calls by default. Set API_KEY before exposing the server.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
 
 _OPENAI_VOICES = {
     "alloy": "yeeling",
@@ -90,6 +101,14 @@ def _parse_voice(voice):
 
 def _model_id(key, size_key):
     return f"{key}-{size_key}"
+
+
+@app.get("/ui")
+def ui():
+    page = Path(__file__).resolve().parent / "frontend" / "index.html"
+    if not page.exists():
+        return _error(404, "Frontend tester not found in this deployment.", "not_found")
+    return FileResponse(page)
 
 
 @app.get("/health")

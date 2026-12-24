@@ -80,6 +80,7 @@ state.
 | --- | --- |
 | `GET /health` | Liveness probe. Returns `{"status": "ok", "service": "kuih-tts"}` |
 | `GET /` | Service info JSON with pointers to docs and health |
+| `GET /ui` | Browser tester frontend (see below) |
 | `GET /v1/models` | All 43 voice and size combinations as OpenAI model objects |
 | `GET /v1/models/{model_id}` | One model by id such as `yana-fast`. Unknown ids return 404 `model_not_found` |
 | `POST /v1/audio/speech` | Synthesize speech and return audio bytes |
@@ -370,6 +371,27 @@ Require a token:
 docker run -d -p 8000:8000 -e API_KEY=secret kuih-tts-server
 curl http://localhost:8000/v1/models -H "Authorization: Bearer secret"
 ```
+
+## Browser tester frontend (`/ui`)
+
+Open `http://localhost:8000/ui` after deploying. The single-file
+frontend in `frontend/index.html` needs no build step and lets you
+test the endpoint by ear:
+
+- Load models live from `GET /v1/models`, then pick model, voice,
+  format, speed, pitch and volume.
+- **Generate and play** posts to `/v1/audio/speech`, plays the result
+  in the page, and offers the audio as a download.
+- Tick **Record playback** to capture the generated audio through a
+  MediaRecorder while it plays, then play or download that recording.
+- **Record microphone** captures your microphone through
+  `getUserMedia` for comparison takes, with playback and download.
+- The API base URL and optional API key fields point the tester at a
+  server on another host or port. Cross-origin calls are allowed by
+  default for local testing; set `API_KEY` before exposing a server.
+
+You can also open `frontend/index.html` directly from disk and set the
+base URL to your deployed server.
 
 ## Environment variables
 

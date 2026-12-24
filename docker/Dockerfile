@@ -12,6 +12,7 @@ COPY docker/requirements.txt ./docker-requirements.txt
 RUN pip install . -r docker-requirements.txt
 
 COPY docker/app.py ./app.py
+COPY docker/frontend ./frontend
 
 RUN mkdir -p /data/cache
 VOLUME ["/data/cache"]
