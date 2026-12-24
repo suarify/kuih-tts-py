@@ -85,6 +85,25 @@ publishes an EQ curve). Hokkien dictionary data downloads once from
 Hugging Face on first Hokkien use and caches under `~/.cache/kuih_tts/`
 (override with `KUIH_TTS_CACHE`).
 
+## OpenAI-compatible server (Docker)
+
+Serve these voices behind the OpenAI speech API with the image in
+[`docker/`](docker/README.md):
+
+```bash
+docker build -f docker/Dockerfile -t kuih-tts-server .
+docker run -p 8000:8000 kuih-tts-server
+```
+
+That exposes `POST /v1/audio/speech` and `GET /v1/models` in the
+OpenAI shape. Full parameters, every voice and model id, formats,
+streaming, auth and run options are documented in
+[`docker/README.md`](docker/README.md).
+
+For real-time voice agents, [`integrations/`](integrations/README.md)
+adds a LiveKit Agents TTS plugin and a Pipecat TTS service on top of
+this same library, with examples and a tested smoke test.
+
 ## Limits
 
 - Mandarin tone 2 may not rise enough; check numbers, negation and language switches by ear.
