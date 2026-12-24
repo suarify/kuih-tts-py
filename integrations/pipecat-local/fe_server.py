@@ -377,6 +377,17 @@ async def chat(payload: dict):
     return {"reply": reply, "provider": provider, "model": model}
 
 
+# Single-language voices cannot phonemize Latin/Malay text (KeyError in the
+# frontend layer). Fall back to the matching-gender rojak voice for such text
+# instead of returning a 500 with no audio.
+_SINGLE_LANG_FALLBACK = {
+    "yeelian": "yeeling",
+    "yiklung": "yiklun",
+    "yeelinghk": "yeeling",
+    "yiklunghk": "yiklun",
+}
+_HAS_HAN = re.compile(r"[一-鿿]")
+
 _FORMATS = {
     "wav": ("audio/wav", "WAV", "PCM_16"),
     "mp3": ("audio/mpeg", "MP3", None),
@@ -490,6 +501,14 @@ async def speak(payload: dict):
         _key, _info, size_key, _cfg = resolve_voice(voice, size)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    _orig_key = _key
+    if _key in _SINGLE_LANG_FALLBACK and not _HAS_HAN.search(text):
+        _fb = _SINGLE_LANG_FALLBACK[_key]
+        try:
+            _key, _info, size_key, _cfg = resolve_voice(_fb, size_key)
+        except ValueError:
+            _key, _info, size_key, _cfg = resolve_voice(_fb, "fast")
+        voice = _fb
     kwargs = {}
     for param, lo, hi in (("speed", 0.25, 4.0), ("pitch", -4.0, 4.0), ("volume", 0.0, 2.0)):
         if payload.get(param) is not None:
@@ -498,7 +517,17 @@ async def speak(payload: dict):
             except (TypeError, ValueError):
                 raise HTTPException(status_code=400, detail=f"Invalid '{param}' value.")
     tts = load_tts(voice=voice, size=size_key)
-    audio, _sr = tts.speak(text, **kwargs)
+    try:
+        audio, _sr = tts.speak(text, **kwargs)
+    except Exception:
+        _fb = _SINGLE_LANG_FALLBACK.get(_orig_key)
+        if not _fb or voice == _fb:
+            raise
+        try:
+            _k2, _i2, _sk2, _c2 = resolve_voice(_fb, size_key)
+        except ValueError:
+            _k2, _i2, _sk2, _c2 = resolve_voice(_fb, "fast")
+        audio, _sr = load_tts(voice=_fb, size=_sk2).speak(text, **kwargs)
     if fmt == "pcm":
         body = (np.clip(audio, -1.0, 1.0) * 32767).astype("<i2").tobytes()
         return Response(content=body, media_type="audio/pcm")

@@ -27,6 +27,33 @@
   #log { background: #16303d; color: #d9f2d5; padding: .8rem 1rem; border-radius: 12px; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; white-space: pre-wrap; min-height: 5rem; }
   .hint { font-size: .82rem; color: #5b6b72; margin-top: .2rem; }
   .stage { font-size: .78rem; font-weight: 800; letter-spacing: .06em; color: #265c36; }
+  .links a { color: #265c36; font-weight: 700; }
+  .hero-img { display: block; width: min(430px, 100%); height: auto; margin: .5rem auto; border: 2px solid #16303d; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; box-shadow: 3px 4px 0 rgba(22,48,61,.18); }
+  #kuihAvatar { text-align: center; margin: .2rem 0 .4rem; }
+  #kuihAvatar svg { width: 170px; max-width: 60vw; height: auto; }
+  .lapis-body { transform-box: fill-box; transform-origin: 50% 92%; }
+  .eye, .mouth, .layer, .arm-l, .arm-r { transform-box: fill-box; transform-origin: center; }
+  .state-idle .lapis-body { animation: kuihFidget 3.2s ease-in-out infinite; }
+  @keyframes kuihFidget { 0%,100% { transform: translateY(0) rotate(-1deg); } 25% { transform: translateY(-1.5px) rotate(1.2deg); } 50% { transform: translateY(0) rotate(-.6deg); } 75% { transform: translateY(-2px) rotate(.8deg); } }
+  .eye { animation: kuihBlink 4.6s infinite; }
+  @keyframes kuihBlink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+  .state-listening .lapis-body { animation: kuihListen 1.1s ease-in-out infinite; }
+  @keyframes kuihListen { 0%,100% { transform: translateY(0) rotate(-2.5deg) scale(1); } 50% { transform: translateY(-3px) rotate(-2.5deg) scale(1.03); } }
+  .state-listening .pupil { animation: kuihLook .9s ease-in-out infinite; }
+  @keyframes kuihLook { 0%,100% { transform: translate(0,0); } 50% { transform: translate(1.5px,-2px); } }
+  .state-listening .arm-l { animation: kuihWaveL .9s ease-in-out infinite; }
+  .state-listening .arm-r { animation: kuihWaveR .9s ease-in-out infinite; }
+  @keyframes kuihWaveL { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(-14deg); } }
+  @keyframes kuihWaveR { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(14deg); } }
+  .state-talking .lapis-body { animation: kuihTalk .45s ease-in-out infinite alternate; }
+  @keyframes kuihTalk { from { transform: translateY(0) scaleY(1); } to { transform: translateY(-2.5px) scaleY(1.04); } }
+  .state-talking .mouth { animation: kuihMouth .16s ease-in-out infinite alternate; }
+  @keyframes kuihMouth { from { transform: scaleY(.35); } to { transform: scaleY(1.6); } }
+  .state-talking .layer { animation: kuihBounce .45s ease-in-out infinite alternate; }
+  .state-talking .l2 { animation-delay: .06s; }
+  .state-talking .l3 { animation-delay: .12s; }
+  .state-talking .l4 { animation-delay: .18s; }
+  @keyframes kuihBounce { from { transform: translateY(0); } to { transform: translateY(-1.6px); } }
   .badge { display: inline-block; padding: .15rem .65rem; border: 2px solid #16303d; border-radius: 22px 7px 18px 7px / 7px 18px 7px 22px; font-weight: 700; font-size: .8rem; margin-right: .4rem; }
   .badge-pipecat { background: #EDE9FF; color: #5B3DF0; }
   .badge-kuih { background: #FFE9E5; color: #c93a2c; }
@@ -45,6 +72,14 @@
 <h1>Kuih Pipecat cascade tester</h1>
 <p class="sub">Live conversation first. Every pipeline choice lives behind the settings button.</p>
 <p><span class="badge badge-pipecat">⚡ Pipecat pipeline</span><span class="badge badge-kuih">Kuih TTS voice</span></p>
+<p class="links">
+  <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">GitHub (main)</a> ·
+  <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">GitHub (Python)</a> ·
+  <a href="https://suarify.github.io/kuih-tts/" target="_blank" rel="noopener">Live demo</a> ·
+  <a href="https://www.npmjs.com/package/@suarify/kuih-tts" target="_blank" rel="noopener">npm</a> ·
+  <a href="https://pypi.org/project/kuih-tts/" target="_blank" rel="noopener">PyPI</a>
+</p>
+<img class="hero-img" src="https://suarify-kuih-tts.static.hf.space/docs/screenshot-kuih.jpg" alt="Kuih TTS demo screenshot with character voices and live waveform" loading="lazy">
 <button id="settingsBtn" class="plain" type="button">⚙ Settings</button>
 
 <div class="card hidden" id="pipelineCard">
@@ -120,11 +155,10 @@
     </div>
   </div>
   <label style="display:inline;font-weight:400"><input type="checkbox" id="recordPlayback"> Record Kuih playback while it plays</label>
-  <div style="margin-top:.6rem">
-    <button id="runBtn" type="button">Run full cascade</button>
-    <button id="stopBtn" class="plain" type="button">Stop</button>
+  <div style="margin-top:.8rem">
+    <button id="saveSettingsBtn" type="button">Save</button>
+    <span class="hint">Reloads options, restarts the live conversation if it is running, then closes.</span>
   </div>
-  <button id="reloadOptionsBtn" class="plain" type="button">Reload options</button>
   <div class="row">
     <div>
       <label for="llmPreset">LLM model preset (small, fast, local)</label>
@@ -145,6 +179,25 @@
 </div>
 
 <div class="card">
+  <div id="kuihAvatar" class="state-idle" aria-hidden="true">
+    <svg viewBox="0 0 200 150" role="img" aria-label="Animated kuih lapis mascot">
+      <circle cx="100" cy="26" r="10" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
+      <circle cx="100" cy="24" r="2.5" fill="#16303d"/>
+      <g class="lapis-body">
+        <path class="arm arm-l" d="M32,84 Q14,76 12,62" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
+        <path class="arm arm-r" d="M168,84 Q186,76 188,62" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
+        <path class="layer l1" d="M30,106 Q65,98 100,106 T170,106 L170,124 Q100,132 30,124 Z" fill="#F28BA8" stroke="#16303d" stroke-width="2"/>
+        <path class="layer l2" d="M30,86 Q65,78 100,86 T170,86 L170,106 Q100,114 30,106 Z" fill="#F6C445" stroke="#16303d" stroke-width="2"/>
+        <path class="layer l3" d="M30,66 Q65,58 100,66 T170,66 L170,88 Q100,96 30,88 Z" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
+        <path class="layer l4" d="M30,46 Q65,38 100,46 T170,46 L170,68 Q100,76 30,68 Z" fill="#5FAE72" stroke="#16303d" stroke-width="2"/>
+        <g class="eye"><ellipse cx="75" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle class="pupil" cx="75" cy="78" r="4" fill="#16303d"/></g>
+        <g class="eye"><ellipse cx="125" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle class="pupil" cx="125" cy="78" r="4" fill="#16303d"/></g>
+        <circle cx="56" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
+        <circle cx="144" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
+        <ellipse class="mouth" cx="100" cy="96" rx="11" ry="6" fill="#7A2E22"/>
+      </g>
+    </svg>
+  </div>
   <span class="stage">LIVE CONVERSATION</span>
   <p class="hint">Start listening, then talk normally. The browser segments your speech on silence,
   transcribes it with the selected Scicom engine, sends it to the selected LLM provider,
@@ -240,12 +293,12 @@ if (location.protocol === 'http:' || location.protocol === 'https:') $('baseUrl'
 else $('baseUrl').value = 'http://localhost:8001';
 
 function fillVoices() {
-  const vs = $('voice'), prev = vs.value || 'yiklung';
+  const vs = $('voice'), prev = vs.value || 'yiklun';
   vs.innerHTML = '';
   for (const [key, name] of voiceData) {
     const o = document.createElement('option'); o.value = key; o.textContent = name; vs.appendChild(o);
   }
-  vs.value = voiceData.some(v => v[0] === prev) ? prev : 'yiklung';
+  vs.value = voiceData.some(v => v[0] === prev) ? prev : 'yiklun';
   fillSizes();
 }
 function fillSizes() {
@@ -368,7 +421,11 @@ async function startPlaybackRecording() {
     return true;
   } catch (e) { log('Playback recording failed: ' + e.message); return false; }
 }
-$('player').addEventListener('ended', () => { if (playlistActive) return; if (recorder && recorder.state !== 'inactive') recorder.stop(); });
+$('player').addEventListener('ended', () => {
+  if (playlistActive) return;
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  if (!liveActive) setAvatarState('idle');
+});
 $('player').addEventListener('loadedmetadata', () => {
   $('audioInfo').textContent = 'Duration ' + $('player').duration.toFixed(2) + ' s';
 });
@@ -383,6 +440,7 @@ async function playKuih(text) {
   $('audioInfo').textContent = blob.size + ' bytes generated.';
   if (format === 'pcm') { log('PCM cannot play in the browser. Use Download audio.'); return; }
   $('player').src = url;
+  setAvatarState('talking');
   if ($('recordPlayback').checked) await startPlaybackRecording();
   try { await $('player').play(); log('Playing Kuih audio...'); }
   catch (e) { log('Generated. Press play on the audio player (autoplay was blocked).'); }
@@ -538,6 +596,7 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
       const dl = $('downloadLink');
       dl.href = url; dl.download = 'kuih-speech.' + $('format').value; dl.classList.remove('hidden');
       $('player').src = url;
+      setAvatarState('talking');
       try { await $('player').play(); }
       catch (e) { log('Generated. Press play on the audio player (autoplay was blocked).'); break; }
       await new Promise((res) => {
@@ -549,6 +608,7 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
     }
   } finally {
     playlistActive = false;
+    setAvatarState(liveActive ? 'listening' : 'idle');
     if (recorder && recorder.state !== 'inactive') recorder.stop();
   }
   const res = await producer;
@@ -557,7 +617,6 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
 
 async function runCascade() {
   aborter = new AbortController();
-  $('runBtn').disabled = true;
   logSet('Cascade started (mode: ' + $('mode').value + ')');
   try {
     if ($('mode').value === 'tts') {
@@ -579,20 +638,11 @@ async function runCascade() {
     if (e.name === 'AbortError') log('Stopped by user.');
     else log('Error: ' + e.message);
   } finally {
-    $('runBtn').disabled = false;
   }
 }
-$('runBtn').addEventListener('click', runCascade);
 $('transcribeBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await transcribe(); } catch (e) { log('Error: ' + e.message); } });
 $('chatBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await chat($('transcript').value || $('text').value); } catch (e) { log('Error: ' + e.message); } });
 $('speakBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await playKuih($('reply').value || $('text').value); } catch (e) { log('Error: ' + e.message); } });
-$('stopBtn').addEventListener('click', () => {
-  if (aborter) aborter.abort();
-  $('player').pause();
-  if (recorder && recorder.state !== 'inactive') recorder.stop();
-  if (micRecorder && micRecorder.state === 'recording') micRecorder.stop();
-});
-
 $('testClipBtn').addEventListener('click', async () => {
   try {
     log('Generating test clip with Kuih...');
@@ -633,7 +683,20 @@ let liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005;
 let liveInterimBusy = false, liveInterimTimer = 0, liveGen = 0;
 let liveLoudMs = 0, liveCooldownUntil = 0, liveDiscard = false;
 
-function setLiveStatus(t) { const el = $('liveStatus'); if (el) el.textContent = t; }
+function setAvatarState(state) {
+  const el = $('kuihAvatar');
+  if (!el) return;
+  el.classList.remove('state-idle', 'state-listening', 'state-talking');
+  el.classList.add('state-' + state);
+}
+
+function setLiveStatus(t) {
+  const el = $('liveStatus');
+  if (el) el.textContent = t;
+  if (t.startsWith('Kuih is speaking') || t.startsWith('Playing')) setAvatarState('talking');
+  else if (t.startsWith('Listening') || t.startsWith('Hearing') || t.startsWith('Transcribing') || t.startsWith('Thinking') || t.startsWith('Live transcript')) setAvatarState('listening');
+  else if (t.startsWith('Stopped') || t.startsWith('Mic idle')) setAvatarState('idle');
+}
 
 function liveBubble(kind, text) {
   const d = document.createElement('div');
@@ -859,7 +922,30 @@ $('settingsBtn').addEventListener('click', openSettings);
 $('settingsClose').addEventListener('click', closeSettings);
 $('settingsModal').addEventListener('click', (e) => { if (e.target.id === 'settingsModal') closeSettings(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSettings(); });
-$('reloadOptionsBtn').addEventListener('click', () => { loadOptions(); log('Settings reloaded options.'); });
+async function saveSettings() {
+  const btn = $('saveSettingsBtn');
+  if (!btn || btn.disabled) return;
+  const wasLive = liveActive;
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  if (wasLive) {
+    stopLive();
+  } else {
+    if (aborter) aborter.abort();
+    $('player').pause();
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+  await loadOptions();
+  log('Settings saved: options reloaded.' + (wasLive ? ' Restarting live conversation…' : ''));
+  if (wasLive) await startLive();
+  btn.textContent = 'Saved ✓';
+  setTimeout(() => {
+    closeSettings();
+    btn.disabled = false;
+    btn.textContent = 'Save';
+  }, 1500);
+}
+$('saveSettingsBtn').addEventListener('click', saveSettings);
 $('llmPreset').addEventListener('change', (e) => {
   const v = e.target.value;
   if (!v) return;
