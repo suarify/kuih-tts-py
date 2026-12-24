@@ -298,6 +298,27 @@ def _friendly_reply(text: str) -> str:
     ])
 
 
+_FRIENDLY_SYSTEM_PROMPT = (
+    "You are a warm, friendly Malaysian assistant. Reply briefly in one or "
+    "two short sentences, in the same language and style as the user. If the "
+    "user writes Singlish or Manglish, reply in Singlish or Manglish too. Use "
+    "simple clear words, be kind and encouraging, and never argue. If you do "
+    "not know something, say so kindly and ask a simpler question. "
+)
+
+
+def _clean_llm_reply(reply) -> str:
+    """Cap LLM replies at two sentences / 280 chars to stop small-model loops."""
+    t = " ".join(str(reply or "").split()).strip()
+    if not t:
+        return ""
+    parts = [m.group(0).strip() for m in re.finditer(r"[^.!?。！？]+[.!?。！？]*", t) if m.group(0).strip()]
+    out = " ".join(parts[:2]) if parts else t
+    if len(out) > 280:
+        out = out[:280].rsplit(" ", 1)[0].rstrip(" ,") + "."
+    return out
+
+
 @app.post("/api/chat")
 async def chat(payload: dict):
     text = str(payload.get("text") or "").strip()
@@ -313,14 +334,7 @@ async def chat(payload: dict):
     api_key = str(payload.get("api_key") or os.getenv("LLM_API_KEY", "local"))
     import httpx
 
-    system_prompt = str(payload.get("system_prompt") or "").strip() or (
-        "You are a warm, friendly Malaysian assistant. Answer in natural "
-        "Singlish and Manglish style, switching between English, Melayu and "
-        "Mandarin the way the user does. Keep replies short (one or two "
-        "sentences), simple and friendly, with a little lah, lor or mah when "
-        "it fits. Be encouraging, never formal or robotic. If you do not "
-        "know something, say so kindly in the same mix and invite a simpler question."
-    )
+    system_prompt = str(payload.get("system_prompt") or "").strip() or _FRIENDLY_SYSTEM_PROMPT
     body = {
         "model": model,
         "messages": [
@@ -350,7 +364,7 @@ async def chat(payload: dict):
             "llm_error": f"LLM endpoint unreachable at {base_url}: {e}"[:300],
         }
     try:
-        reply = data["choices"][0]["message"]["content"].strip()
+        reply = _clean_llm_reply(data["choices"][0]["message"]["content"])
     except Exception:
         return {
             "reply": _friendly_reply(text),
@@ -396,14 +410,7 @@ async def chat_stream(payload: dict):
         base_url = str(payload.get("base_url") or os.getenv("LLM_BASE_URL", "http://localhost:8080/v1")).rstrip("/")
         model = str(payload.get("model") or os.getenv("LLM_MODEL", "lfm2.5-350m"))
         api_key = str(payload.get("api_key") or os.getenv("LLM_API_KEY", "local"))
-        system_prompt = str(payload.get("system_prompt") or "").strip() or (
-            "You are a warm, friendly Malaysian assistant. Answer in natural "
-            "Singlish and Manglish style, switching between English, Melayu and "
-            "Mandarin the way the user does. Keep replies short (one or two "
-            "sentences), simple and friendly, with a little lah, lor or mah when "
-            "it fits. Be encouraging, never formal or robotic. If you do not "
-            "know something, say so kindly in the same mix and invite a simpler question."
-        )
+        system_prompt = str(payload.get("system_prompt") or "").strip() or _FRIENDLY_SYSTEM_PROMPT
         body = {
             "model": model,
             "messages": [
@@ -411,6 +418,10 @@ async def chat_stream(payload: dict):
                 {"role": "user", "content": text},
             ],
             "stream": True,
+            "max_tokens": 60,
+            "temperature": 0.7,
+            "top_p": 0.9,
+            "repeat_penalty": 1.15,
         }
         import httpx
 
@@ -438,6 +449,8 @@ async def chat_stream(payload: dict):
                         if delta:
                             full += delta
                             yield ev({"type": "token", "text": delta})
+                            if len(full) >= 280 or sum(full.count(c) for c in ".!?。！？") >= 3:
+                                break
         except Exception as e:
             reply = _friendly_reply(text)
             for chunk in word_events(reply):
@@ -450,7 +463,7 @@ async def chat_stream(payload: dict):
                 "llm_error": f"LLM endpoint unreachable at {base_url}: {e}"[:300],
             })
             return
-        yield ev({"type": "done", "reply": full, "provider": provider, "model": model})
+        yield ev({"type": "done", "reply": _clean_llm_reply(full), "provider": provider, "model": model})
 
     from fastapi.responses import StreamingResponse
 

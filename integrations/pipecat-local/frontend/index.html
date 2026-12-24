@@ -131,7 +131,7 @@
     </div>
     <div>
       <label for="systemPrompt">LLM system prompt (LFM/custom providers)</label>
-      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian assistant. Answer in natural Singlish and Manglish style, switching between English, Melayu and Mandarin the way the user does. Keep replies short (one or two sentences), simple and friendly, with a little lah, lor or mah when it fits. Be encouraging, never formal or robotic. If you do not know something, say so kindly in the same mix and invite a simpler question.</textarea>
+      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian assistant. Reply briefly in one or two short sentences, in the same language and style as the user. If the user writes Singlish or Manglish, reply in Singlish or Manglish too. Use simple clear words, be kind and encouraging, and never argue. If you do not know something, say so kindly and ask a simpler question.</textarea>
     </div>
   </div>
 </div>
@@ -469,6 +469,7 @@ function splitSentences(buffer, flush) {
 async function chatAndSpeakStreaming(heard, bubbleEl) {
   aborter = new AbortController();
   const queue = [];
+  let sentencesQueued = 0;
   let notify = null, streamDone = false, buffer = '', fullReply = '';
   const wake = () => { if (notify) { const n = notify; notify = null; n(); } };
   const nextSentence = async () => {
@@ -483,7 +484,7 @@ async function chatAndSpeakStreaming(heard, bubbleEl) {
         if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + acc;
         const split = splitSentences(buffer + delta, false);
         buffer = split.remain;
-        for (const s of split.sentences) { queue.push(s); wake(); }
+        for (const s of split.sentences) { if (sentencesQueued < 3) { queue.push(s); sentencesQueued++; wake(); } }
       });
       const fin = splitSentences(buffer, true);
       for (const s of fin.sentences) queue.push(s);
