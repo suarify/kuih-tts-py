@@ -307,10 +307,10 @@ _FRIENDLY_SYSTEM_PROMPT = (
     "short Mandarin phrase now and then (好啊, 可以, 没问题, 谢谢), and end "
     "sentences naturally with lah, leh, lor, mah, bah or ah sometimes, "
     "without overusing them. Keep to one or two short spoken sentences. "
-    "Examples: Q: Where is good chicken rice in KL? A: KL chicken rice memang "
-    "sedap lah, pergi yang famous dekat Jalan Tunku tu, 可以去试试 ah! "
+    "Examples: Q: How is the weather today? A: Hari ini panas sikit lah, "
+    "but okay saja — 好啊, jangan lupa minum air banyak ya! "
     "Q: Apa khabar awak hari ini? A: Baik saja lor, thanks for asking — 好啊, "
-    "jom sembang pasal makan? Be kind and encouraging, never argue, and if "
+    "jom sembang pasal rancangan hari ini? Be kind and encouraging, never argue, and if "
     "you do not know something, say so kindly and ask a simpler question. "
     "Only switch to a single language if the user explicitly asks for only "
     "that language. "
@@ -318,15 +318,39 @@ _FRIENDLY_SYSTEM_PROMPT = (
 
 
 def _clean_llm_reply(reply) -> str:
-    """Cap LLM replies at two sentences / 280 chars to stop small-model loops."""
+    """Cap LLM replies at three sentences / 420 chars to stop small-model loops."""
     t = " ".join(str(reply or "").split()).strip()
     if not t:
         return ""
     parts = [m.group(0).strip() for m in re.finditer(r"[^.!?。！？]+[.!?。！？]*", t) if m.group(0).strip()]
-    out = " ".join(parts[:2]) if parts else t
-    if len(out) > 280:
-        out = out[:280].rsplit(" ", 1)[0].rstrip(" ,") + "."
+    out = " ".join(parts[:3]) if parts else t
+    if len(out) > 420:
+        out = out[:420].rsplit(" ", 1)[0].rstrip(" ,") + "."
     return out
+
+
+def _messages_with_history(payload, system_prompt, text):
+    """Build [system, ...recent history..., user]. The tester is single-turn
+    by default; the frontend sends the last few live turns as `history` so
+    follow-ups (\"what did I just ask?\") work instead of starting cold."""
+    messages = [{"role": "system", "content": system_prompt}]
+    hist = payload.get("history") or []
+    if isinstance(hist, list):
+        for item in hist[-6:]:
+            if isinstance(item, dict) and item.get("role") in ("user", "assistant"):
+                content = str(item.get("content") or "").strip()
+                if content:
+                    messages.append({"role": item["role"], "content": content[:500]})
+    messages.append({"role": "user", "content": text})
+    return messages
+
+
+def _log_llm_request(provider, model, base_url, system_prompt, text, extra=""):
+    print(
+        f"[llm-request] provider={provider} model={model} base={base_url} "
+        f"system_chars={len(system_prompt)}{extra} user={text[:120]!r}",
+        flush=True,
+    )
 
 
 @app.post("/api/chat")
@@ -345,15 +369,15 @@ async def chat(payload: dict):
     import httpx
 
     system_prompt = str(payload.get("system_prompt") or "").strip() or _FRIENDLY_SYSTEM_PROMPT
+    messages = _messages_with_history(payload, system_prompt, text)
+    _log_llm_request(provider, model, base_url, system_prompt, text, f" messages={len(messages)} max_tokens=90 temp=0.7")
     body = {
         "model": model,
-        "messages": [
-            {
-                "role": "system",
-                "content": system_prompt,
-            },
-            {"role": "user", "content": text},
-        ],
+        "messages": messages,
+        "max_tokens": 90,
+        "temperature": 0.7,
+        "top_p": 0.9,
+        "repeat_penalty": 1.15,
     }
     try:
         async with httpx.AsyncClient(timeout=120) as client:
@@ -432,14 +456,13 @@ async def chat_stream(payload: dict):
         model = str(payload.get("model") or os.getenv("LLM_MODEL", "qwen2.5-1.5b-instruct"))
         api_key = str(payload.get("api_key") or os.getenv("LLM_API_KEY", "local"))
         system_prompt = str(payload.get("system_prompt") or "").strip() or _FRIENDLY_SYSTEM_PROMPT
+        messages = _messages_with_history(payload, system_prompt, text)
+        _log_llm_request(provider, model, base_url, system_prompt, text, " stream=1 max_tokens=90 temp=0.7")
         body = {
             "model": model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": text},
-            ],
+            "messages": messages,
             "stream": True,
-            "max_tokens": 60,
+            "max_tokens": 90,
             "temperature": 0.7,
             "top_p": 0.9,
             "repeat_penalty": 1.15,
@@ -470,7 +493,7 @@ async def chat_stream(payload: dict):
                         if delta:
                             full += delta
                             yield ev({"type": "token", "text": delta})
-                            if len(full) >= 280 or sum(full.count(c) for c in ".!?。！？") >= 3:
+                            if len(full) >= 420 or sum(full.count(c) for c in ".!?。！？") >= 4:
                                 break
         except Exception as e:
             reply = _friendly_reply(text)

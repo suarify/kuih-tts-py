@@ -200,7 +200,7 @@
     </div>
     <div id="systemPromptWrap">
       <label for="systemPrompt">LLM system prompt (LFM/custom providers)</label>
-      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian voice assistant. ALWAYS answer in natural Manglish. Never answer in formal English, formal Bahasa Melayu or Mandarin alone. Mix English and Bahasa Melayu in every reply, add a short Mandarin phrase now and then (好啊, 可以, 没问题, 谢谢), and end sentences naturally with lah, leh, lor, mah, bah or ah sometimes, without overusing them. Keep to one or two short spoken sentences. Examples: Q: Where is good chicken rice in KL? A: KL chicken rice memang sedap lah, pergi yang famous dekat Jalan Tunku tu, 可以去试试 ah! Q: Apa khabar awak hari ini? A: Baik saja lor, thanks for asking — 好啊, jom sembang pasal makan? Be kind and encouraging, never argue, and if you do not know something, say so kindly and ask a simpler question. Only switch to a single language if the user explicitly asks for only that language.</textarea>
+      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian voice assistant. ALWAYS answer in natural Manglish. Never answer in formal English, formal Bahasa Melayu or Mandarin alone. Mix English and Bahasa Melayu in every reply, add a short Mandarin phrase now and then (好啊, 可以, 没问题, 谢谢), and end sentences naturally with lah, leh, lor, mah, bah or ah sometimes, without overusing them. Keep to one or two short spoken sentences. Examples: Q: How is the weather today? A: Hari ini panas sikit lah, but okay saja — 好啊, jangan lupa minum air banyak ya! Q: Apa khabar awak hari ini? A: Baik saja lor, thanks for asking — 好啊, jom sembang pasal rancangan hari ini? Be kind and encouraging, never argue, and if you do not know something, say so kindly and ask a simpler question. Only switch to a single language if the user explicitly asks for only that language.</textarea>
     </div>
   </div>
 </div>
@@ -631,6 +631,7 @@ async function chat(text) {
   };
   const sp = $('systemPrompt') ? $('systemPrompt').value.trim() : '';
   if (sp) payload.system_prompt = sp;
+  if (typeof convoHistory !== 'undefined' && convoHistory.length) payload.history = convoHistory.slice(-6);
   log('LLM: asking ' + payload.provider + ' (' + payload.model + ')...');
   let r;
   try {
@@ -662,6 +663,7 @@ async function streamChat(text, onToken) {
   };
   const sp = $('systemPrompt') ? $('systemPrompt').value.trim() : '';
   if (sp) payload.system_prompt = sp;
+  if (typeof convoHistory !== 'undefined' && convoHistory.length) payload.history = convoHistory.slice(-6);
   const r = await fetch(base() + '/api/chat/stream', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
@@ -946,6 +948,7 @@ $('micBtn').addEventListener('click', async () => {
 
 // ---- Live conversation: continuous VAD-segmented turns through the same hops ----
 let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liveAnalyser = null;
+let convoHistory = [];
 let liveRecorder = null, liveChunks = [], liveTimer = null, liveRecording = false;
 let liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005;
 let liveInterimBusy = false, liveInterimTimer = 0, liveGen = 0;
@@ -1048,6 +1051,8 @@ async function processSegmentWav(wav) {
     const botEl = liveBubble('bot', '');
     const reply = await chatAndSpeakStreaming(heard, botEl);
     if (!reply) return;
+    convoHistory.push({ role: 'user', content: heard }, { role: 'assistant', content: reply });
+    convoHistory = convoHistory.slice(-6);
     log('Live: reply played. Listening again...');
   } catch (e) {
     if (e && e.name === 'AbortError') log('Live: bot reply interrupted. Listening to you...');
@@ -1277,6 +1282,7 @@ async function startLive() {
   liveActive = true;
   liveTimer = setInterval(liveTick, 50);
   $('liveBtn').textContent = 'Stop live conversation';
+  convoHistory = [];
   prefetchFillerClips();
   setLiveStatus('Listening... speak now (use headphones)');
   liveBubble('bot', 'Listening. Speak now, then pause and I will reply.');
@@ -1285,6 +1291,7 @@ async function startLive() {
 
 function stopLive() {
   liveActive = false;
+  convoHistory = [];
   liveGen++;
   liveBotSpeaking = false;
   liveInterruptCandidate = false;
