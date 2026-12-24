@@ -124,12 +124,13 @@
         <option value="lfm|lfm2.5-350m">LFM2.5-350M Q4_K_M (default)</option>
         <option value="custom|qwen2.5-0.5b-instruct">Qwen2.5-0.5B Instruct Q4_K_M</option>
         <option value="custom|smollm2-360m-instruct">SmolLM2-360M Instruct Q8_0</option>
+        <option value="custom|gemma-3-270m-it">Gemma 3 270M it Q8_0 (292 MB)</option>
       </select>
       <div class="hint">Presets set the provider and model name fields. Serve the matching GGUF with llama.cpp --alias set to that model name.</div>
     </div>
     <div>
       <label for="systemPrompt">LLM system prompt (LFM/custom providers)</label>
-      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian assistant. Greet the user warmly, keep replies short (one or two sentences), use simple friendly words, and reply in the same language mix the user uses, including Bahasa Malaysia, Mandarin, Tamil or Singlish particles like lah, lor and mah when they use them. Be encouraging, never formal or robotic, and if you do not know something, say so kindly and invite a simpler question.</textarea>
+      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian assistant. Answer in natural Singlish and Manglish style, switching between English, Melayu and Mandarin the way the user does. Keep replies short (one or two sentences), simple and friendly, with a little lah, lor or mah when it fits. Be encouraging, never formal or robotic. If you do not know something, say so kindly in the same mix and invite a simpler question.</textarea>
     </div>
   </div>
 </div>

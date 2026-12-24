@@ -200,12 +200,12 @@ async def chat(payload: dict):
     import httpx
 
     system_prompt = str(payload.get("system_prompt") or "").strip() or (
-        "You are a warm, friendly Malaysian assistant. Greet the user warmly, "
-        "keep replies short (one or two sentences), use simple friendly words, "
-        "and reply in the same language mix the user uses, including Bahasa "
-        "Malaysia, Mandarin, Tamil or Singlish particles like lah, lor and mah "
-        "when they use them. Be encouraging, never formal or robotic, and if "
-        "you do not know something, say so kindly and invite a simpler question."
+        "You are a warm, friendly Malaysian assistant. Answer in natural "
+        "Singlish and Manglish style, switching between English, Melayu and "
+        "Mandarin the way the user does. Keep replies short (one or two "
+        "sentences), simple and friendly, with a little lah, lor or mah when "
+        "it fits. Be encouraging, never formal or robotic. If you do not "
+        "know something, say so kindly in the same mix and invite a simpler question."
     )
     body = {
         "model": model,

@@ -151,6 +151,33 @@ Tester endpoints: `GET /api/options`, `POST /api/transcribe`
 `pitch`, `volume`). The tester server is for local testing only; the
 Docker OpenAI server in `../docker/` is the deployment surface.
 
+## Other small LLM presets (under 500 MB)
+
+The tester dropdown presets set the provider and model fields for
+llama.cpp. Serve the matching GGUF with `--alias` set to the preset
+model name. File sizes are the published GGUF sizes checked Dec 2026.
+
+| Preset model name | Source repo | File | Size |
+| --- | --- | --- | --- |
+| `lfm2.5-350m` (default) | `LiquidAI/LFM2.5-350M-GGUF` | `LFM2.5-350M-Q4_K_M.gguf` | under 500 MB |
+| `qwen2.5-0.5b-instruct` | `Qwen/Qwen2.5-0.5B-Instruct-GGUF` | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | 491 MB |
+| `smollm2-360m-instruct` | `HuggingFaceTB/SmolLM2-360M-Instruct-GGUF` | `smollm2-360m-instruct-q8_0.gguf` | under 500 MB |
+| `gemma-3-270m-it` | `ggml-org/gemma-3-270m-it-GGUF` | `gemma-3-270m-it-Q8_0.gguf` | 292 MB |
+
+Example for the Gemma option:
+
+```bash
+hf download ggml-org/gemma-3-270m-it-GGUF gemma-3-270m-it-Q8_0.gguf --local-dir models/llm
+llama-server -m models/llm/gemma-3-270m-it-Q8_0.gguf --port 8080 --alias gemma-3-270m-it
+```
+
+Qwen3-0.6B was considered and left out: its only published GGUF in the
+official repo is Q8_0 at 639 MB, over the 500 MB budget. The default
+system prompt in the tester and in `pipecat_app.py` asks the model to
+answer in Singlish and Manglish style, switching between English,
+Melayu and Mandarin, short and friendly. Edit it in Settings before
+testing a preset.
+
 ## Limits
 
 - STT is offline per utterance: Pipecat VAD segments the microphone
