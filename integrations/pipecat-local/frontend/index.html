@@ -716,22 +716,22 @@ function takeLongClause(buffer) {
   return { piece, remain: buffer.slice(cut + 1).trimStart() };
 }
 // Backchannel filler played while the LLM/TTS is still loading a reply, so a
-// thinking pause sounds like a person instead of dead air. Lone sounds
-// ("uhm…") synthesized poorly, so variants are short real phrases ending in
-// a particle ("Sekejap ya lah."). All variants are pre-synthesized
+// thinking pause sounds like a person acknowledging you instead of dead air.
+// Variants are simple short acknowledgements ("Um, got it."). All variants
+// are pre-synthesized
 // sequentially in the background at live start (per voice+size); each turn
 // rotates to the next variant, and a filler is only played if the first real
 // sentence is not ready within ~350 ms (ready audio cancels it instantly).
 const FILLER_VARIANTS = [
-  'Wait ah.',
-  'Jap ah…',
-  'Hmm… ahh.',
-  'Ok ler.',
-  'Sekejap ah.',
-  'Okay lah.',
-  'Boleh ah.',
-  'Tunggu jap.',
-  'Hmm, jap ya.',
+  'Um, got it.',
+  'Got it.',
+  'Hmm, got it.',
+  'Okay, got it.',
+  'Ah, got it.',
+  'Um, okay got it.',
+  'Got it lah.',
+  'Hmm, okay got it.',
+  'Yep, got it.',
 ];
 let fillerCache = { key: null, blobs: [], promises: [], controller: null, voice: null, size: null };
 let fillerIndex = 0;
