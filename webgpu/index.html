@@ -108,7 +108,7 @@
     </div>
     <div>
       <label>Thinking mode</label>
-      <label style="display:inline;font-weight:400"><input type="checkbox" id="thinkingToggle"> Enable thinking (deeper reasoning, slower; off = fast direct replies)</label>
+      <label style="display:inline;font-weight:400"><input type="checkbox" id="thinkingToggle"> Enable thinking (off by default — reasoning text is always stripped from speech)</label>
     </div>
   </div>
   <button id="loadBtn" type="button">Load models</button>
@@ -143,8 +143,8 @@
 
 <div class="card">
   <span class="stage">LIVE CONVERSATION (pure WebGPU, no server)</span>
-  <p class="hint">Load the models first, then talk normally. The browser segments your speech, transcribes it (Whisper), streams the reply from the WebGPU LLM, and speaks it with Kuih — sentence by sentence as it is generated. You can interrupt while it speaks (loud sustained speech stops playback). Use headphones.</p>
-  <button id="liveBtn" type="button" disabled>Start live conversation</button>
+  <p class="hint">Press Start and the models load automatically (progress above), then talk normally. The browser segments your speech, transcribes it, streams the reply from the WebGPU LLM, and speaks it with Kuih — sentence by sentence as it is generated. You can interrupt while it speaks (loud sustained speech stops playback). Use headphones.</p>
+  <button id="liveBtn" type="button">Start live conversation</button>
   <div class="hint" id="liveStatus">Load the models first.</div>
   <div style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
   <div id="liveLog"></div>
@@ -407,6 +407,53 @@ async function synthSentence(text) {
   return samplesToBuffer(audio, sampleRate);
 }
 
+// Strip reasoning/thinking segments from streamed tokens so they are never
+// shown or spoken, even if a model thinks despite enable_thinking=false
+// (Gemma 4 channel tags, Qwen <think> blocks). Stateful across chunks.
+function makeThinkStripper() {
+  let buf = '', inThink = false;
+  const STARTS = ['<think>', '<|channel>thought', '<reasoning>', '<|think|>'];
+  const ENDS = ['</think>', '<channel|>', '</reasoning>', '<|end_of_thought|>'];
+  const clean = (s) => s.replaceAll('<|channel>final', '').replaceAll('<channel|>', '').replaceAll('<|think|>', '');
+  return {
+    push(delta, flush = false) {
+      buf += delta || '';
+      let out = '';
+      while (buf.length) {
+        if (!inThink) {
+          let idx = -1, tag = null;
+          for (const t of STARTS) { const i = buf.indexOf(t); if (i >= 0 && (idx < 0 || i < idx)) { idx = i; tag = t; } }
+          if (idx < 0) {
+            let hold = 0;
+            if (!flush) {
+              for (let k = Math.min(20, buf.length); k >= 1; k--) {
+                const suf = buf.slice(-k);
+                if (STARTS.some((t) => t.startsWith(suf))) { hold = k; break; }
+              }
+            }
+            out += clean(hold ? buf.slice(0, buf.length - hold) : buf);
+            buf = hold ? buf.slice(buf.length - hold) : '';
+            break;
+          }
+          out += clean(buf.slice(0, idx));
+          buf = buf.slice(idx + tag.length);
+          inThink = true;
+        } else {
+          let idx = -1, tag = null;
+          for (const t of ENDS) { const i = buf.indexOf(t); if (i >= 0 && (idx < 0 || i < idx)) { idx = i; tag = t; } }
+          if (idx < 0) {
+            buf = flush ? '' : buf.slice(-20);
+            break;
+          }
+          buf = buf.slice(idx + tag.length);
+          inThink = false;
+        }
+      }
+      return out;
+    },
+  };
+}
+
 async function askAndSpeak(userText, bubbleEl) {
   const myGen = ++generationId;
   const messages = [
@@ -429,10 +476,9 @@ async function askAndSpeak(userText, bubbleEl) {
         messages, stream: true, temperature: 0.7, top_p: 0.9, max_tokens: 220,
         enable_thinking: $('thinkingToggle').checked,
       });
-      for await (const chunk of chunks) {
-        if (myGen !== generationId) break;
-        const delta = chunk.choices?.[0]?.delta?.content || '';
-        if (!delta) continue;
+      const stripper = makeThinkStripper();
+      const handleVisible = (delta) => {
+        if (!delta) return;
         if (!loggedFirst) { loggedFirst = true; log('Streaming: LLM first tokens in ' + Math.round(performance.now() - t0) + ' ms'); }
         fullReply += delta;
         if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + fullReply;
@@ -441,7 +487,14 @@ async function askAndSpeak(userText, bubbleEl) {
         for (const s of split.sentences) { queue.push(s); wake(); }
         const clause = takeClause(buffer);
         if (clause) { buffer = clause.remain; queue.push(clause.piece); wake(); }
+      };
+      for await (const chunk of chunks) {
+        if (myGen !== generationId) break;
+        const rawDelta = chunk.choices?.[0]?.delta?.content || '';
+        if (!rawDelta) continue;
+        handleVisible(stripper.push(rawDelta));
       }
+      handleVisible(stripper.push('', true));
       const fin = splitSentences(buffer, true);
       for (const s of fin.sentences) queue.push(s);
       return fullReply;
@@ -730,27 +783,64 @@ async function transcribeSamples(samples48k, rate) {
 let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liveAnalyser = null, liveProc = null;
 let livePcm = [], livePreRoll = [], livePreRollSamples = 0, liveRecording = false;
 let liveTimer = null, liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005, liveLoudMs = 0, liveStartCandMs = 0;
+let liveInterimBusy = false, liveInterimTimer = 0, liveInterimPromise = null, liveGen = 0, liveBubbleEl = null;
 let interruptCand = false, interruptLoudMs = 0, interruptQuietMs = 0;
 const FILLER_ONLY = new Set(['uh', 'uhm', 'umm', 'hmm', 'hm', 'ah', 'eh', 'er', 'err', 'mhm', 'mm', 'uh-huh', 'yeah', 'yep', 'yup']);
 
 function setLiveStatus(t) {
   $('liveStatus').textContent = t;
-  if (t.startsWith('Listening') || t.startsWith('Hearing') || t.startsWith('Transcribing') || t.startsWith('Thinking') || t.startsWith('Interrupting')) setAvatar('listening');
+  if (t.startsWith('Listening') || t.startsWith('Hearing') || t.startsWith('Transcribing') || t.startsWith('Thinking') || t.startsWith('Interrupting') || t.startsWith('Live transcript')) setAvatar('listening');
   else if (t.startsWith('Stopped') || t.startsWith('Mic idle') || t.startsWith('Models ready')) setAvatar('idle');
 }
 
-async function processSamples(samples, rate) {
+function ensureLiveBubble() {
+  if (!liveBubbleEl || !document.body.contains(liveBubbleEl)) liveBubbleEl = bubble('user', '');
+  return liveBubbleEl;
+}
+
+// While the user is speaking, periodically transcribe the audio captured so
+// far and write it live into the current bubble (like the server tester's
+// interim transcript), so long utterances appear (and keep appending) as
+// they are spoken instead of only after the segment ends.
+async function liveInterimTranscribe(gen) {
+  if (liveInterimBusy || !livePcm.length || !liveCtx) return;
+  liveInterimBusy = true;
+  const total = livePcm.reduce((a, c) => a + c.length, 0);
+  const snapshot = new Float32Array(total);
+  let off = 0;
+  for (const c of livePcm) { snapshot.set(c, off); off += c.length; }
+  const rate = liveCtx.sampleRate;
+  liveInterimPromise = (async () => {
+    try {
+      const text = await transcribeSamples(snapshot, rate);
+      if (gen !== liveGen || !liveActive) return;
+      if (text) {
+        const el = ensureLiveBubble();
+        el.textContent = (el.dataset.prefix || '') + text;
+        const box = $('liveLog');
+        box.scrollTop = box.scrollHeight;
+        setLiveStatus('Live transcript: ' + text);
+      }
+    } catch (e) { /* interim is best-effort */ }
+    finally { liveInterimBusy = false; }
+  })();
+  return liveInterimPromise;
+}
+
+async function processSamples(samples, rate, bubbleEl = null) {
   if (liveBusy) return;
   liveBusy = true;
+  if (liveInterimPromise) { try { await liveInterimPromise; } catch (e) {} }
   setLiveStatus('Transcribing your speech...');
   try {
     const heardRaw = await transcribeSamples(samples, rate);
     log('STT heard: ' + heardRaw);
     const words = heardRaw.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter(Boolean);
     const lexical = words.filter((w) => !FILLER_ONLY.has(w));
-    if (!heardRaw) { log('Live: empty transcription, listening again.'); return; }
-    if (words.length && !lexical.length) { log('Live: filler only, listening again.'); return; }
-    bubble('user', heardRaw);
+    if (!heardRaw) { if (bubbleEl) bubbleEl.remove(); log('Live: empty transcription, listening again.'); return; }
+    if (words.length && !lexical.length) { if (bubbleEl) bubbleEl.remove(); log('Live: filler only, listening again.'); return; }
+    if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + heardRaw;
+    else bubble('user', heardRaw);
     setLiveStatus('Thinking and speaking (streaming)...');
     const botEl = bubble('bot', '');
     const cleanUser = lexical.join(' ') || heardRaw;
@@ -761,6 +851,7 @@ async function processSamples(samples, rate) {
     log('Live error: ' + e.message);
   } finally {
     liveBusy = false;
+    if (bubbleEl && liveBubbleEl === bubbleEl) liveBubbleEl = null;
     if (liveActive) setLiveStatus('Listening... speak now');
   }
 }
@@ -774,12 +865,17 @@ function finishSegment() {
   let off = 0;
   for (const c of livePcm) { merged.set(c, off); off += c.length; }
   livePcm = [];
-  if (merged.length) processSamples(merged, liveCtx.sampleRate).catch((e) => log('Live encode error: ' + e.message));
+  const el = liveBubbleEl;
+  liveBubbleEl = null;
+  if (merged.length) processSamples(merged, liveCtx.sampleRate, el).catch((e) => log('Live encode error: ' + e.message));
 }
 
 function confirmInterrupt(now) {
   interruptCand = false;
   liveRecording = true;
+  liveGen++;
+  liveInterimTimer = now;
+  ensureLiveBubble();
   liveStartedAt = now - interruptLoudMs;
   liveLastLoud = now;
   liveLoudMs = interruptLoudMs;
@@ -812,6 +908,10 @@ function liveTick() {
 
   if (liveRecording) {
     if (rms > stopThreshold) { liveLastLoud = now; liveLoudMs += 50; }
+    if (now - liveInterimTimer > 900 && !liveInterimBusy) {
+      liveInterimTimer = now;
+      liveInterimTranscribe(liveGen);
+    }
     if (now - liveLastLoud > 750 && now - liveStartedAt > 400) {
       if (liveLoudMs < 150) { livePcm = []; liveRecording = false; return; }
       finishSegment();
@@ -846,6 +946,9 @@ function liveTick() {
     if (liveStartCandMs >= 200) {
       livePcm = livePreRoll.slice();
       liveRecording = true;
+      liveGen++;
+      liveInterimTimer = now;
+      ensureLiveBubble();
       liveStartedAt = now - liveStartCandMs;
       liveLastLoud = now;
       liveLoudMs = liveStartCandMs;
@@ -857,8 +960,17 @@ function liveTick() {
   }
 }
 
+let liveStarting = false;
 async function startLive() {
-  if (!modelsReady || liveActive) return;
+  if (liveActive || liveStarting) return;
+  if (!modelsReady) {
+    liveStarting = true;
+    setLiveStatus('Loading models…');
+    log('Live: loading models first (directly from Start)…');
+    try { await loadAllModels(); } catch (e) { /* loadAllModels logs its own errors */ }
+    liveStarting = false;
+    if (!modelsReady) { setLiveStatus('Model load failed — see log above.'); return; }
+  }
   unlockAudio();
   try {
     liveStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
@@ -903,6 +1015,8 @@ async function startLive() {
 
 function stopLive() {
   liveActive = false;
+  liveGen++;
+  liveBubbleEl = null;
   generationId++;
   try { llmEngine?.interruptGenerate?.(); } catch (e) {}
   stopPlayback();
@@ -926,6 +1040,7 @@ $('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else 
 
 window.__webgpuTest = {
   transcribeSamples,
+  makeThinkStripper,
   ask: (text) => askAndSpeak(text, bubble('bot', '')),
   getState: () => ({ modelsReady, speaking, liveActive, llm: llmEngine ? 'loaded' : null, asr: scicom ? 'scicom-' + scicom.kind : asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
 };

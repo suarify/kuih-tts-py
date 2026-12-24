@@ -401,6 +401,10 @@ def _clean_llm_reply(reply) -> str:
     """Cap LLM replies at eight sentences / 900 chars (anti-loop safety only;
 long replies should still be read to the end)."""
     t = " ".join(str(reply or "").split()).strip()
+    t = re.sub(r"<think>.*?</think>", " ", t, flags=re.S)
+    t = re.sub(r"<\|channel>thought.*?<channel\|>", " ", t, flags=re.S)
+    t = re.sub(r"<reasoning>.*?</reasoning>", " ", t, flags=re.S)
+    t = " ".join(t.split()).strip()
     if not t:
         return ""
     parts = [m.group(0).strip() for m in re.finditer(r"[^.!?。！？]+[.!?。！？]*", t) if m.group(0).strip()]

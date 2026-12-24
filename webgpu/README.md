@@ -56,8 +56,11 @@ text box under the live card tests LLM→TTS without a microphone.
   decoder are implemented in this page. Whisper options remain for
   comparison/fallback; Mesolitica's Malay Whisper checkpoints are
   PyTorch-only (no ONNX export).
-- **No interim transcripts:** Whisper here runs per finished segment;
-  the live interim display from the server tester is not included.
+- **Interim transcripts:** while you speak, the current segment is
+  re-transcribed about once a second and written live into the
+  conversation bubble (fast with Scicom; Whisper snapshots are
+  heavier), then finalized into the same bubble at the segment end —
+  long utterances appear and keep appending as you talk.
 - **Interruption** uses a simpler loud-sustained (700 ms) gate instead
   of the server tester's interim-transcript min-words gate.
 - **Download hiccups:** individual model-file fetches can fail
