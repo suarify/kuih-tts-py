@@ -6,7 +6,7 @@ beyond a static file server. Everything runs on your machine:
 
 | Stage | Implementation |
 | --- | --- |
-| LLM (conversational) | [WebLLM](https://github.com/mlc-ai/web-llm) on WebGPU. Default **Gemma 4 E2B it q4f16** (smarter, native system-role support, ~3.4 GB VRAM); selectable alternatives: Qwen3-1.7B, Gemma 3 1B, Qwen2.5-0.5B. |
+| LLM (conversational) | [WebLLM](https://github.com/mlc-ai/web-llm) on WebGPU. Default **Qwen3-1.7B q4f32/q4f16** (multilingual, ~2.0–2.6 GB VRAM; variant auto-picked from shader-f16 support); selectable alternatives: Gemma 4 E2B (smartest, ~3.4 GB VRAM, needs a shader-f16 GPU for q4f16 and its Xet-backed shards can fail Cache.add on some networks), Gemma 3 1B, Qwen2.5-0.5B. |
 | ASR | Whisper-base ONNX via Transformers.js (`onnx-community/whisper-base`, fp32 on WebGPU — q8 WebGPU sessions proved unreliable on some drivers — with q8 WASM fallback). Language is forced to Malay, which measurably helps on short Malay/Manglish clips; English code-switches still come through. |
 | TTS | Kuih 1MB Fast voices via `@suarify/kuih-tts` (onnxruntime-web, WebGPU provider with WASM fallback). |
 | Live loop | Continuous mic capture in the page: 500 ms pre-roll, VAD start hysteresis, 750 ms endpoint, talk-over-the-bot interruption (loud sustained speech stops playback + generation). |
@@ -51,6 +51,15 @@ text box under the live card tests LLM→TTS without a microphone.
   the live interim display from the server tester is not included.
 - **Interruption** uses a simpler loud-sustained (700 ms) gate instead
   of the server tester's interim-transcript min-words gate.
+- **Download hiccups:** individual model-file fetches can fail
+  transiently (HF rate limits under parallel shard downloads), the
+  Cache API can wedge after partial multi-GB downloads, and some GPUs
+  lack `shader-f16` (required by q4f16 builds). The loader therefore
+  picks q4f32 when shader-f16 is absent, retries each variant up to
+  3 times reusing already-cached shards, and clears the browser model
+  caches automatically after cache/quota errors before retrying. If a
+  load still fails, refresh the page and try again, or pick a lighter
+  model (Gemma 3 1B / Qwen2.5-0.5B).
 - **Model size is the trade-off knob:** Gemma 4 E2B is the smartest
   option but needs ~3.4 GB VRAM and a multi-GB first download; Gemma 3
   1B (~0.7 GB VRAM) and Qwen3-1.7B (~2.0 GB) are lighter fallbacks in

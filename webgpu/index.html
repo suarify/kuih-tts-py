@@ -71,8 +71,8 @@
     <div>
       <label for="llmModel">LLM (WebLLM / WebGPU)</label>
       <select id="llmModel">
-        <option value="gemma4" selected>Gemma 4 E2B it — smarter, ~3.4 GB VRAM</option>
-        <option value="qwen3">Qwen3 1.7B — multilingual, ~2.0 GB VRAM</option>
+        <option value="gemma4">Gemma 4 E2B it — smarter, ~3.4 GB VRAM, may need shader-f16 GPU</option>
+        <option value="qwen3" selected>Qwen3 1.7B — multilingual, ~2.0 GB VRAM (default)</option>
         <option value="gemma3">Gemma 3 1B it — lighter, ~0.7 GB VRAM</option>
         <option value="qwen05">Qwen2.5 0.5B — fastest, weakest</option>
       </select>
@@ -210,22 +210,41 @@ async function loadAllModels() {
       const adapter = await navigator.gpu.requestAdapter();
       hasF16 = !!adapter?.features?.has('shader-f16');
     } catch (e) {}
-    const order = (hasF16 ? [catalog.f16, catalog.f32] : [catalog.f32, catalog.f16]).filter(Boolean);
+    const order = (hasF16 ? [catalog.f16, catalog.f32] : [catalog.f32]).filter(Boolean);
     log('LLM: loading ' + catalog.label + ' (shader-f16: ' + hasF16 + ', trying ' + order.join(' then ') + ')…');
     const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+    // Cache API backend (default): works for LFS-backed repos (Qwen).
+    // Gemma 4's Xet-backed shards can fail cache.add on some networks
+    // ("Cache.add() encountered a network error") and IndexedDB/OPFS
+    // backends proved flaky/quota-limited in testing, so retries below
+    // are the mitigation: the same variant is retried up to 3 times and
+    // already-cached shards are reused.
+    const appConfig = { ...webllm.prebuiltAppConfig, cacheBackend: 'cache' };
     let lastErr = null;
     for (const modelId of order) {
-      setLoad(0.02, 'Loading LLM ' + modelId + ' (first load downloads it, can be minutes)…');
-      try {
-        llmEngine = await webllm.CreateMLCEngine(modelId, {
-          initProgressCallback: (p) => setLoad(0.03 + 0.55 * (p.progress || 0), p.text || 'Loading LLM…'),
-        });
-        lastErr = null;
-        break;
-      } catch (e) {
-        lastErr = e;
-        log('LLM variant ' + modelId + ' failed (' + e.message + '), trying next…');
+      for (let attempt = 1; attempt <= 3 && !llmEngine; attempt++) {
+        setLoad(0.02, 'Loading LLM ' + modelId + (attempt > 1 ? ' (retry ' + attempt + '/3, cached shards are reused)' : ' (first load downloads it, can be minutes)') + '…');
+        try {
+          llmEngine = await webllm.CreateMLCEngine(modelId, {
+            initProgressCallback: (p) => setLoad(0.03 + 0.55 * (p.progress || 0), p.text || 'Loading LLM…'),
+            appConfig,
+          });
+          lastErr = null;
+        } catch (e) {
+          lastErr = e;
+          log('LLM variant ' + modelId + ' attempt ' + attempt + ' failed (' + e.message + ')' + (attempt < 3 ? ', retrying…' : ''));
+          if (attempt < 3 && /cache|quota/i.test(e.message)) {
+            try {
+              const ks = await caches.keys();
+              for (const k of ks) await caches.delete(k);
+              log('Cleared browser model caches after cache error; retrying fresh (other models will re-download).');
+            } catch (clearErr) {
+              log('Cache clear failed: ' + clearErr.message);
+            }
+          }
+        }
       }
+      if (llmEngine) break;
     }
     if (!llmEngine) throw lastErr || new Error('LLM load failed');
     log('LLM ready.');
