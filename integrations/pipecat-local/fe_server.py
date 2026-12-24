@@ -117,6 +117,8 @@ def options():
             {"id": "custom", "label": "Custom OpenAI-compatible"},
         ],
         "formats": ["wav", "mp3", "flac", "opus", "pcm"],
+        "llm_default_base_url": os.getenv("LLM_BASE_URL", "http://localhost:8080/v1"),
+        "llm_default_model": os.getenv("LLM_MODEL", "qwen2.5-0.5b-instruct"),
         "voices": [
             {"key": v["key"], "name": v["name"], "sizes": list(v["sizes"].keys())}
             for v in list_voices()

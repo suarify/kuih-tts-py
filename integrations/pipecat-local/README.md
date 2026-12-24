@@ -186,6 +186,54 @@ answer in Singlish and Manglish style, switching between English,
 Melayu and Mandarin, short and friendly. Edit it in Settings before
 testing a preset.
 
+## Bundle everything with Docker Compose
+
+One-command voice bot for inspiration and local testing: the cascade
+tester frontend, Scicom STT, LFM/Qwen LLM options and Kuih TTS, all
+containerized. From this folder:
+
+```bash
+mkdir -p models/llm
+curl -L "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf" \
+  -o models/llm/qwen2.5-0.5b-instruct-q4_k_m.gguf
+docker compose up -d --build
+```
+
+Then open http://localhost:8001/ and start a live conversation. The
+services are:
+
+| Service | Image | Role |
+| --- | --- | --- |
+| `bot` | built from `Dockerfile.bot` | Tester server plus frontend on port 8001; Scicom STT and Kuih TTS run inside it |
+| `llm` | `ghcr.io/ggml-org/llama.cpp:server` | Qwen2.5-0.5B GGUF on port 8080, mounted read-only from `./models/llm` |
+
+The bot image pre-downloads the Scicom transducer weights at build
+time (see `download_models.py` in the build). Kuih models download on
+first use into the `kuih-cache` volume. The bot advertises
+`LLM_BASE_URL=http://llm:8080/v1` through `/api/options`, and the
+frontend fills that into the LLM base URL field automatically, so the
+browser talks to the bot and the bot talks to the LLM service by its
+Compose DNS name. Swap the GGUF file and `LLM_MODEL` together to try
+Gemma 3 270M or LFM2.5-350M instead (see the preset table above).
+
+Verify the stack from the host:
+
+```bash
+curl http://localhost:8001/health
+curl http://localhost:8001/api/options
+curl -X POST http://localhost:8001/api/chat-stream -H 'Content-Type: application/json' \
+  -d '{"text":"Where is the best chicken rice in KL?","provider":"custom","model":"qwen2.5-0.5b-instruct","base_url":"http://llm:8080/v1"}'
+docker compose down        # add -v to also delete the model cache volume
+```
+
+Note on realtime: this bundle serves the segmented cascade tester
+(browser VAD segments, then STT, LLM, TTS per turn), which is the
+simple voice bot example. The Pipecat pipeline in `pipecat_app.py`
+uses the local audio transport for direct microphone/speaker use on
+the host. A browser realtime version over Pipecat's WebSocket server
+transport (protobuf serializer plus a WebSocket audio client) is the
+natural next step and intentionally not bundled here yet.
+
 ## Limits
 
 - STT is offline per utterance: Pipecat VAD segments the microphone

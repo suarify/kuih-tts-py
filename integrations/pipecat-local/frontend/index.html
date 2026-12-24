@@ -261,6 +261,8 @@ async function loadOptions() {
       voiceData = d.voices.map(v => [v.key, v.name, v.sizes]);
       fillVoices();
     }
+    if (d.llm_default_base_url) $('llmBase').value = d.llm_default_base_url;
+    if (d.llm_default_model) $('llmModel').value = d.llm_default_model;
     logSet('Options loaded: ' + voiceData.length + ' voices. Ready.');
   } catch (e) {
     logSet('Options endpoint unavailable (' + e.message + '). Using built-in voice list.');

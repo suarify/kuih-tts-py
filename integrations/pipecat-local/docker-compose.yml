@@ -1,0 +1,36 @@
+services:
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command:
+      - -m
+      - /models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+      - --alias
+      - qwen2.5-0.5b-instruct
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -c
+      - "2048"
+    volumes:
+      - ./models/llm:/models:ro
+    ports:
+      - "8080:8080"
+
+  bot:
+    build:
+      context: ../..
+      dockerfile: integrations/pipecat-local/Dockerfile.bot
+    ports:
+      - "8001:8001"
+    environment:
+      LLM_BASE_URL: http://llm:8080/v1
+      LLM_MODEL: qwen2.5-0.5b-instruct
+      # API_KEY: change-me
+    volumes:
+      - kuih-cache:/data/cache
+    depends_on:
+      - llm
+
+volumes:
+  kuih-cache:
