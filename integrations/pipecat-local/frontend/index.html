@@ -714,32 +714,58 @@ function takeLongClause(buffer) {
   return { piece, remain: buffer.slice(cut + 1).trimStart() };
 }
 // Backchannel filler played while the LLM/TTS is still loading a reply, so a
-// thinking pause sounds like a person ("uhm…") instead of dead air. The clip
-// is pre-synthesized in the background at live start (per voice+size) and only
-// played if the first real sentence is not ready within ~350 ms.
-const FILLER_VARIANTS = ['Uhm… sekejap ya lah.', 'Hmm… okay lah, saya fikir jap.', 'Ah… boleh, dengar dulu ya.'];
-let fillerCache = { key: null, blob: null, promise: null, controller: null };
-let fillerRotate = 0;
+// thinking pause sounds like a person ("uhm…") instead of dead air. All
+// variants are pre-synthesized sequentially in the background at live start
+// (per voice+size); each turn rotates to the next variant so it does not
+// repeat the same "uhm" every time, and a filler is only played if the first
+// real sentence is not ready within ~350 ms.
+const FILLER_VARIANTS = [
+  'Uhm… sekejap ya lah.',
+  'Uhmm… okay lah, saya fikir jap.',
+  'Ah… boleh, dengar dulu ya.',
+  'Hmm… tunggu sekejap ah.',
+  'Erm… baik, saya jawab sekarang ya.',
+  'Uh… ya ya, sekejap leh.',
+  'Hmm ah… boleh boleh, tunggu ya.',
+  'Ahh… okay lah, jap saja ni mah.',
+  'Uhm ah… sekejap, dengar saya ya.',
+];
+let fillerCache = { key: null, blobs: [], chain: null, controller: null };
+let fillerIndex = 0;
 function fillerKey() { return $('voice').value + '|' + $('size').value; }
-function prefetchFillerClip() {
+function prefetchFillerClips() {
   const key = fillerKey();
-  if (fillerCache.key === key && (fillerCache.blob || fillerCache.promise)) return fillerCache.promise;
-  const text = FILLER_VARIANTS[fillerRotate % FILLER_VARIANTS.length];
-  fillerRotate++;
+  if (fillerCache.key === key && fillerCache.chain) return fillerCache.chain;
   const controller = new AbortController();
-  const promise = speakText(text, $('voice').value, $('size').value, 'wav', controller.signal)
-    .then((b) => { if (fillerCache.key === key) fillerCache.blob = b; return b; })
-    .catch(() => { if (fillerCache.key === key) fillerCache.promise = null; return null; });
-  fillerCache = { key, blob: null, promise, controller };
-  return promise;
+  const voice = $('voice').value, size = $('size').value;
+  fillerCache = { key, blobs: FILLER_VARIANTS.map(() => null), chain: null, controller };
+  const chain = (async () => {
+    for (let i = 0; i < FILLER_VARIANTS.length; i++) {
+      if (controller.signal.aborted || fillerCache.key !== key) break;
+      try {
+        const b = await speakText(FILLER_VARIANTS[i], voice, size, 'wav', controller.signal);
+        if (fillerCache.key === key) fillerCache.blobs[i] = b;
+      } catch (e) { break; }
+    }
+    return fillerCache.blobs;
+  })();
+  fillerCache.chain = chain;
+  return chain;
 }
 async function getFillerBlob(timeoutMs) {
-  if (fillerCache.key === fillerKey() && fillerCache.blob) return fillerCache.blob;
-  const p = prefetchFillerClip();
-  if (!p) return null;
-  return await Promise.race([p, new Promise((r) => setTimeout(() => r(null), timeoutMs))]);
+  prefetchFillerClips();
+  const idx = fillerIndex % FILLER_VARIANTS.length;
+  fillerIndex++;
+  if (fillerCache.blobs[idx]) return fillerCache.blobs[idx];
+  await new Promise((r) => setTimeout(r, timeoutMs));
+  if (fillerCache.blobs[idx]) return fillerCache.blobs[idx];
+  return fillerCache.blobs.find(Boolean) || null;
 }
-window.__streamHelpersForTest = { splitSentences, takeLongClause, prefetchFillerClip, getFillerBlob };
+window.__streamHelpersForTest = {
+  splitSentences, takeLongClause, getFillerBlob,
+  prefetchFillerClip: prefetchFillerClips, prefetchFillerClips,
+  fillerSizesForTest: () => fillerCache.blobs.map((b) => (b ? b.size : 0)),
+};
 
 async function chatAndSpeakStreaming(heard, bubbleEl) {
   aborter = new AbortController();
@@ -1251,7 +1277,7 @@ async function startLive() {
   liveActive = true;
   liveTimer = setInterval(liveTick, 50);
   $('liveBtn').textContent = 'Stop live conversation';
-  prefetchFillerClip();
+  prefetchFillerClips();
   setLiveStatus('Listening... speak now (use headphones)');
   liveBubble('bot', 'Listening. Speak now, then pause and I will reply.');
   log('Live conversation started. Speak, then pause.');
