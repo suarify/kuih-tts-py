@@ -96,6 +96,11 @@ Expected: synthesis line, the heard transcript containing
 | `download_models.py` | Downloads the Scicom INT8 files into `./models/` |
 | `test_loopback.py` | Kuih TTS to Scicom STT round-trip test |
 | `requirements.txt` | `kuih-tts`, `pipecat-ai[local]`, `sherpa-onnx` |
+| `fe_server.py` | Browser tester server: transcribe/chat/speak/warmup endpoints |
+| `frontend/index.html` | The cascade tester page (live conversation, settings modal) |
+| `start-local.ps1` | Windows one-command local start (llama.cpp + tester, `-Stop` to quit) |
+| `DUPLEX.md` | Exploration: offline duplex options vs the segmented cascade |
+| `docker-compose.yml` | Self-hosted bundle: `bot` tester + `llm` llama.cpp services |
 
 ## Browser cascade tester frontend
 
@@ -108,16 +113,27 @@ pip install -r requirements.txt
 uvicorn fe_server:app --host 127.0.0.1 --port 8001
 ```
 
+On Windows, `start-local.ps1` does the whole local start in one command
+(it finds Python/llama.cpp/a GGUF, starts both servers detached, waits
+for health, and opens the page; `-Stop` shuts them down):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-local.ps1
+```
+
 Open http://127.0.0.1:8001/ . Dropdowns choose every hop:
 
 - **Test mode:** full cascade, TTS only, or STT only.
 - **ASR engine:** Scicom Transducer (default) or Scicom CTC. Both load
   through sherpa-onnx; the CTC export uses the Zipformer CTC path.
 - **LLM provider:** Friendly bot (built-in warm Malaysian-mixed replies,
-  no LLM server needed, the default), Echo (repeats the transcript),
+  no LLM server needed), Echo (repeats the transcript),
   LFM2.5-350M via llama.cpp, or a custom OpenAI-compatible base URL
-  and model name. The LFM and custom hops use a friendly system prompt
-  (warm, short replies in the user's language mix). Except for the
+  and model name (the Qwen2.5-1.5B preset is selected by default on
+  load). The LFM and custom hops use the always-Manglish system prompt
+  (edit it in Settings): English and Bahasa Melayu mixed in every
+  reply, Malay words in every sentence, a little Mandarin now and
+  then, and most sentences ending with lah/leh/lor/mah/bah/ah. Except for the
   built-in Friendly bot, the LLM hop is a plain HTTP chat call from the
   tester server, so the browser never needs provider keys beyond what
   you type into the LLM key field.
@@ -133,14 +149,21 @@ test one hop at a time. Speak results can be downloaded, and playback
 can be captured with MediaRecorder while it plays.
 
 **Live conversation** mode turns the same hops into a continuous
-voice loop. Start it, speak, and pause: the browser segments your
-speech on silence (adaptive level threshold, 650 ms pause, with a live
-level meter, status line, and interim transcript updates while you
-speak), transcribes the segment with the selected
-Scicom engine, sends it to the selected LLM provider, and speaks the
-reply with the selected Kuih voice, then listens again. Listening
-pauses while the reply plays. Use headphones so speaker output is not
-picked up as your next turn, and stop with the same button. This
+voice loop. Pressing Start first preloads the selected models (Kuih
+voice, Scicom engine, LLM reachability) behind a loading spinner, then
+listens. Speak and pause: the browser segments your speech on silence
+(adaptive level threshold, 500 ms pre-roll, 750 ms pause endpoint,
+live level meter, status line, and interim transcript updates while
+you speak), transcribes the segment with the selected Scicom engine,
+sends it plus the last few turns as history to the selected LLM
+provider, and streams the reply — tokens appear as generated and each
+sentence is spoken as soon as it is synthesized (gapless pre-decoded
+playback) — then listening resumes. You can interrupt while the reply
+is playing: sustained speech with at least two real words (from the
+interim transcript) stops playback and becomes your turn, while
+fillers alone ("uhm", "ah") do not interrupt. Use headphones so
+speaker output is not picked up as your next turn, and stop with the
+same button. This
 browser loop is a testing convenience; the Pipecat pipeline in
 `pipecat_app.py` is the realtime path when you need true streaming
 transports.
@@ -150,11 +173,19 @@ back to the built-in friendly reply and flags `fallback: true` in the
 response, so a live conversation never dies on a missing llama.cpp. Live turns
 also stream: `/api/chat/stream` forwards LLM tokens as server-sent
 events, and the frontend speaks each completed sentence as soon as it
-lands, prefetching the next sentence synthesis during playback.
+lands, prefetching and pre-decoding the next sentence during playback
+(gapless, with short fades at clip edges). Long replies are read to
+the end: the server caps (220 tokens, 900 chars / 8 sentences, broken
+at sentence boundaries) are anti-loop safety only, and every chat
+request is logged as a `[llm-request]` line in the server output so
+you can see exactly what was sent.
 
-Tester endpoints: `GET /api/options`, `POST /api/transcribe`
+Tester endpoints: `GET /api/options`, `POST /api/warmup` (preload the
+selected STT engine, Kuih voice, and LLM reachability; called when
+Start is pressed), `POST /api/transcribe`
 (multipart audio plus `engine`), `POST /api/chat`
-(`text`, `provider`, `model`, `base_url`, `api_key`), and
+(`text`, `provider`, `model`, `base_url`, `api_key`, optional
+`history`), `POST /api/chat/stream` (SSE tokens), and
 `POST /api/speak` (`text`, `voice`, `size`, `format`, `speed`,
 `pitch`, `volume`). The tester server is for local testing only; the
 Docker OpenAI server in `../docker/` is the deployment surface.
@@ -189,8 +220,9 @@ only published GGUF in the official repo is Q8_0 at 639,446,688 bytes.
 The default
 system prompt in the tester, the tester server fallback, and
 `pipecat_app.py` asks the model to always answer in natural Manglish:
-English and Bahasa Melayu mixed in every reply, a little Mandarin now
-and then, and light particles such as lah, leh, lor, mah, bah or ah.
+English and Bahasa Melayu mixed in every reply, Malay words mixed into
+every sentence, a little Mandarin now and then, and most sentences
+ending with a particle such as lah, leh, lor, mah, bah or ah.
 Edit it in Settings before testing a preset.
 
 ## Bundle everything with Docker Compose
@@ -246,7 +278,7 @@ Verify the stack from the host:
 ```bash
 curl http://localhost:8001/health
 curl http://localhost:8001/api/options
-curl -X POST http://localhost:8001/api/chat-stream -H 'Content-Type: application/json' \
+curl -X POST http://localhost:8001/api/chat/stream -H 'Content-Type: application/json' \
   -d '{"text":"Where is the best chicken rice in KL?","provider":"custom","model":"qwen2.5-1.5b-instruct","base_url":"http://llm:8080/v1"}'
 docker compose down        # add -v to also delete the model cache volume
 ```
@@ -261,12 +293,18 @@ natural next step and intentionally not bundled here yet.
 
 ## Limits
 
-- STT is offline per utterance: Pipecat VAD segments the microphone
-  stream and this service transcribes each segment. The streaming
-  transducer exports in the same HF repo are the upgrade path if you
-  need partials.
-- LFM2.5-350M is a 350M class model. It proves wiring and latency,
-  not open-domain chat quality. Swap `LLM_BASE_URL` and `LLM_MODEL`
-  for any OpenAI-compatible local server to upgrade it.
+- STT is offline per utterance: the browser VAD segments the
+  microphone stream and this service transcribes each segment (interim
+  partials are polled while you speak; a suspiciously short transcript
+  automatically retries with the other Scicom engine). The streaming
+  transducer exports in the same HF repo are the upgrade path for true
+  word-by-word partials.
+- The default Qwen2.5-1.5B (Q4_K_M, 1,117,320,736 bytes) is a capable
+  small CPU model, but Bahasa Melayu generation is still imperfect
+  and generation is roughly 8–13 tokens/s on a typical desktop CPU.
+  Swap `LLM_BASE_URL` and `LLM_MODEL` — or the GGUF plus
+  `LLM_MODEL_FILE`/`LLM_ALIAS` in Compose — for any OpenAI-compatible
+  local server to upgrade it; see `DUPLEX.md` for why true duplex
+  speech-to-speech models were not adopted.
 - Everything is CPU-bound in one Python process. Close other heavy
   applications while testing latency.
