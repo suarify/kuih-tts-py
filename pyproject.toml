@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kuih-tts"
-version = "0.1.5"
+version = "0.1.6"
 description = "Malaysian rojak text-to-speech (Singlish/BM/Mandarin/Tamil/Hokkien/Cantonese) running locally with Kuih ONNX voices"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -16,6 +16,12 @@ dependencies = [
     "soundfile",
     "huggingface-hub>=0.24",
     "misaki==0.9.4",
+    "num2words",
+    "spacy",
+    "ordered-set",
+    "pypinyin",
+    "cn2an",
+    "jieba",
     "ToJyutping",
     "opencc-python-reimplemented",
 ]
