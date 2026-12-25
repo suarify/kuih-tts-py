@@ -188,9 +188,10 @@ function bubble(kind, text) {
 }
 
 // --- WebGPU probe ---
-async function probeAdapter(powerPreference) {
+async function probeAdapter() {
+  // No powerPreference: Chrome on Windows ignores it (console warning).
   try {
-    return await navigator.gpu.requestAdapter(powerPreference ? { powerPreference } : undefined);
+    return await navigator.gpu.requestAdapter();
   } catch (e) {
     return null;
   }
@@ -227,10 +228,9 @@ function installHighPerformanceAdapterFallback() {
 async function waitForAdapter(attempts = 10, delayMs = 2000) {
   installHighPerformanceAdapterFallback();
   for (let i = 1; i <= attempts; i++) {
-    const high = await probeAdapter('high-performance');
-    const effective = high || await probeAdapter(undefined);
+    const effective = await probeAdapter();
     if (effective) {
-      log('GPU adapter (' + (high ? 'high-performance' : 'default fallback') + '): ' + adapterSummary(effective));
+      log('GPU adapter: ' + adapterSummary(effective));
       return effective;
     }
     log('Waiting for a WebGPU adapter… attempt ' + i + '/' + attempts + ' returned none (GPU process may be recovering).');
@@ -242,7 +242,7 @@ async function waitForAdapter(attempts = 10, delayMs = 2000) {
 (async () => {
   try {
     if (!navigator.gpu) { $('gpuBadge').textContent = 'WebGPU unavailable in this browser'; return; }
-    const adapter = await probeAdapter('high-performance') || await probeAdapter(undefined);
+    const adapter = await probeAdapter();
     if (!adapter) { $('gpuBadge').textContent = 'no WebGPU adapter (GPU process may need a Chrome restart)'; return; }
     const info = adapter.info || {};
     const label = info.description || info.device || ((info.vendor || '') + '/' + (info.architecture || ''));
@@ -263,6 +263,11 @@ async function loadAllModels() {
   $('loadRow').classList.remove('hidden');
   try {
     if (!navigator.gpu) throw new Error('WebGPU is not available in this browser (needs recent Chrome/Edge with a GPU).');
+    try { await loadOrtGlobal(); } catch (e) { log('ORT preload failed (non-fatal, will retry at ASR/TTS stages): ' + e.message); }
+    // Note: Kuih/Scicom ONNX below run on the WASM provider on purpose.
+    // The WebGPU EP creates sessions here but fails at runtime on some
+    // ops (e.g. Mul shape handling on Intel iGPU + ORT 1.20.1), while
+    // WASM is proven. WebGPU is used by the LLM (WebLLM) instead.
     const MODELS = {
       gemma4: { label: 'Gemma 4 E2B', f16: 'gemma-4-E2B-it-q4f16_1-MLC', f32: 'gemma-4-E2B-it-q4f32_1-MLC' },
       qwen3: { label: 'Qwen3 1.7B', f16: 'Qwen3-1.7B-q4f16_1-MLC', f32: 'Qwen3-1.7B-q4f32_1-MLC' },
@@ -275,7 +280,11 @@ async function loadAllModels() {
       throw new Error('No WebGPU adapter is currently available (requestAdapter returned null for high-performance and default). The GPU process is likely wedged from earlier shader compiles — fully restart Chrome, then try again. Qwen2.5 0.5B is the proven-loadable model on this GPU.');
     }
     const hasF16 = adapter.features.has('shader-f16');
-    const order = (hasF16 ? [catalog.f16, catalog.f32] : [catalog.f32]).filter(Boolean);
+    const isGpuLostError = (e) => /device was lost|device lost|out of memory|insufficient|adapter lost|context lost/i.test(String(e?.message || e));
+    const variantsFor = (cat) => (hasF16 ? [cat.f16, cat.f32] : [cat.f32]).filter(Boolean);
+    // Selected model first, then the proven-small Qwen2.5-0.5B as automatic
+    // fallback (bigger models can lose the device on small/shared GPUs).
+    const order = [...new Set([...variantsFor(catalog), ...variantsFor(MODELS.qwen05)])];
     log('LLM: loading ' + catalog.label + ' (shader-f16: ' + hasF16 + ', trying ' + order.join(' then ') + ')…');
     const webllm = await import('https://esm.run/@mlc-ai/web-llm');
     // Cache API backend (default): works for LFS-backed repos (Qwen).
@@ -297,7 +306,12 @@ async function loadAllModels() {
           lastErr = null;
         } catch (e) {
           lastErr = e;
+          llmEngine = null;
           log('LLM variant ' + modelId + ' attempt ' + attempt + ' failed (' + e.message + ')' + (attempt < 3 ? ', retrying…' : ''));
+          if (isGpuLostError(e)) {
+            log('GPU device lost / out of memory on ' + modelId + ' — falling back to a lighter model (close other GPU-heavy tabs/apps if this repeats).');
+            break;
+          }
           if (attempt < 3 && /cache|quota/i.test(e.message)) {
             try {
               const ks = await caches.keys();
@@ -320,13 +334,23 @@ async function loadAllModels() {
     // Compile generation shaders now (first real reply would otherwise pay
     // tens of seconds for it on some GPUs).
     setLoad(0.60, 'Warming up LLM generation (compiling shaders, can take a minute)…');
+    let warmupErr = null;
     try {
       await llmEngine.chat.completions.create({
         messages: [{ role: 'user', content: 'Hi' }], max_tokens: 8, temperature: 0, enable_thinking: false,
       });
       log('LLM generation warmed up.');
     } catch (e) {
-      log('LLM warmup generation failed (non-fatal): ' + e.message);
+      warmupErr = e;
+      log('LLM warmup generation failed: ' + e.message);
+    }
+    if (warmupErr && isGpuLostError(warmupErr)) {
+      // Device died during warmup: this engine is unusable. Unload it and
+      // surface a clear fallback instruction (next Load tries the small
+      // model first via the chain above when re-selected).
+      try { await Promise.race([llmEngine.unload(), new Promise((r) => setTimeout(r, 5000))]); } catch (e) {}
+      llmEngine = null;
+      throw new Error('GPU ran out of memory loading that model (device lost during warmup). Pick Qwen2.5 0.5B in the LLM dropdown, close other GPU-heavy tabs/apps, then Load models again.');
     }
 
     const asrModel = $('asrModel').value;
@@ -350,7 +374,7 @@ async function loadAllModels() {
     setLoad(0.85, 'Loading Kuih voice ' + $('voice').value + ' (1MB Fast)…');
     const kuih = await import('https://cdn.jsdelivr.net/gh/suarify/kuih-tts@main/src/index.js');
     ttsInst = await kuih.loadTTS({
-      voice: $('voice').value, size: 'fast', provider: 'webgpu',
+      voice: $('voice').value, size: 'fast', provider: 'wasm',
       progressCallback: (loaded, total) => { if (total) setLoad(0.85 + 0.13 * (loaded / total), 'Loading Kuih voice… ' + Math.round(loaded / 1024) + ' KB'); },
     });
     log('Kuih ready (provider: ' + ttsInst.provider + ').');
@@ -663,12 +687,12 @@ async function createOrtSession(bytes) {
     ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
     if (typeof self !== 'undefined' && !self.crossOriginIsolated) ort.env.wasm.numThreads = 1;
   }
-  let lastErr = null;
-  for (const p of ['webgpu', 'wasm']) {
-    try { return await ort.InferenceSession.create(bytes, { executionProviders: [p] }); }
-    catch (e) { lastErr = e; log('ORT provider ' + p + ' failed (' + e.message + '), trying next'); }
-  }
-  throw lastErr;
+  // Scicom graphs are proven on WASM; keep them there (the zipformer
+  // encoder is heavy/complex for the WebGPU EP). Kuih TTS separately
+  // tries the WebGPU provider via the package (with WASM fallback).
+  try { return await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] }); }
+  catch (e) { log('ORT wasm session failed (' + e.message + '), trying webgpu'); }
+  return await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'] });
 }
 function parseTokens(text) {
   const pieces = [];

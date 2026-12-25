@@ -8,7 +8,7 @@ beyond a static file server. Everything runs on your machine:
 | --- | --- |
 | LLM (conversational) | [WebLLM](https://github.com/mlc-ai/web-llm) on WebGPU. Default **Qwen3-1.7B q4f32/q4f16** (multilingual, ~2.0–2.6 GB VRAM; variant auto-picked from shader-f16 support); selectable alternatives: Gemma 4 E2B (smartest, ~3.4 GB VRAM, needs a shader-f16 GPU for q4f16 and its Xet-backed shards can fail Cache.add on some networks), Gemma 3 1B, Qwen2.5-0.5B. |
 | ASR | **Scicom Transducer** (default) and **Scicom CTC** — the same INT8 sherpa-onnx graphs as the server tester, run via onnxruntime-web with a hand-rolled kaldi fbank frontend (povey window, pre-emphasis, 80 mel, snip_edges) and greedy RNN-T/CTC decoding, validated to match the server's sherpa output on identical audio (including “pukul 3” correctly). Whisper-small/base (Transformers.js, Malay-forced) remain selectable fallbacks; small was dramatically better than base on code-switch tests but still garbled some words base-style. |
-| TTS | Kuih 1MB Fast voices via `@suarify/kuih-tts` (onnxruntime-web, WebGPU provider with WASM fallback). |
+| TTS | Kuih 1MB Fast voices via `@suarify/kuih-tts` (onnxruntime-web **WASM** provider). The WebGPU EP creates sessions on this Intel iGPU + ORT 1.20.1 but fails at runtime (`[Mul]` kernel shape error), while WASM is proven — WebGPU is used by the LLM instead. The earlier console line “provider webgpu failed: no available backend found” was that harmless fallback; it no longer occurs because `wasm` is requested directly. |
 | Live loop | Continuous mic capture in the page: 500 ms pre-roll, VAD start hysteresis, 750 ms endpoint, talk-over-the-bot interruption (loud sustained speech stops playback + generation). |
 
 First load downloads the models into the browser cache (LLM up to a few
@@ -63,6 +63,11 @@ text box under the live card tests LLM→TTS without a microphone.
   long utterances appear and keep appending as you talk.
 - **Interruption** uses a simpler loud-sustained (700 ms) gate instead
   of the server tester's interim-transcript min-words gate.
+- **GPU memory / device lost:** bigger models (Qwen3-1.7B q4f32,
+  Gemma 4) can exhaust a small/shared GPU (“Device was lost… less
+  resource-intensive model”). The loader detects device-lost/OOM
+  failures and automatically falls back to Qwen2.5-0.5B instead of
+  failing the load; close other GPU-heavy tabs/apps if it repeats.
 - **Download hiccups:** individual model-file fetches can fail
   transiently (HF rate limits under parallel shard downloads), the
   Cache API can wedge after partial multi-GB downloads, and some GPUs
