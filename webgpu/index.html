@@ -7,7 +7,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Architects+Daughter&family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
-  body { font-family:'Patrick Hand',cursive,system-ui,sans-serif; margin:2rem auto; max-width:860px; padding:0 1rem; color:#16303d; background:linear-gradient(160deg,#FBE4DE,#F9F1E7 45%,#E9F1E6); min-height:100vh; }
+  body { font-family:'Patrick Hand',cursive,system-ui,sans-serif; margin:2rem auto; max-width:860px; padding:0 1rem; color:#16303d; background-color:#fffdfb; background-image:
+      /* subtle torn-paper cutout blobs + kuih pastel silhouettes */
+      radial-gradient(ellipse 120px 85px at 8% 12%, rgba(242,139,168,.10), transparent 70%),
+      radial-gradient(ellipse 150px 100px at 92% 28%, rgba(143,208,160,.10), transparent 70%),
+      radial-gradient(ellipse 130px 90px at 12% 74%, rgba(246,196,69,.10), transparent 70%),
+      radial-gradient(ellipse 140px 95px at 88% 88%, rgba(95,174,114,.10), transparent 70%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520' viewBox='0 0 520 520'%3E%3Cg fill='none' opacity='.16'%3E%3Cpath d='M42 78 Q68 62 112 78 L112 110 Q75 122 42 110 Z' fill='%23F28BA8'/%3E%3Cpath d='M42 110 Q75 122 112 110 L112 142 Q75 154 42 142 Z' fill='%23F6C445'/%3E%3Cpath d='M42 142 Q75 154 112 142 L112 174 Q75 186 42 174 Z' fill='%238FD0A0'/%3E%3Cellipse cx='395' cy='330' rx='34' ry='22' fill='%235FAE72'/%3E%3Cpath d='M340 440 A18 18 0 0 1 376 440 A18 18 0 0 1 412 440 Z' fill='%23F6C445'/%3E%3Cpath d='M220 210 l14 -14 l14 14 l-14 14 z' fill='%23F28BA8'/%3E%3C/g%3E%3C/svg%3E");
+    background-attachment:fixed; min-height:100vh; }
   h1 { font-family:'Anton',sans-serif; font-size:2.3rem; margin:0; text-transform:uppercase; letter-spacing:.02em; background:linear-gradient(180deg,#F28BA8 0%,#F6C445 34%,#8FD0A0 62%,#5FAE72 100%); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; filter:drop-shadow(2px 2px 0 #16303d) drop-shadow(4px 5px 0 rgba(22,48,61,.45)); }
   .logo-3d { display:inline-flex; align-items:center; gap:.6rem; }
   .logo-3d svg { width:58px; height:auto; filter:drop-shadow(3px 4px 0 #16303d); }
@@ -43,9 +50,10 @@
   .hidden { display:none !important; }
   .modal-backdrop { position:fixed; inset:0; background:rgba(22,48,61,.55); z-index:60; display:flex; align-items:flex-start; justify-content:center; overflow-y:auto; padding:1rem; }
   .modal-box { width:min(760px,100%); }
-  .modal-box .card { border:4px solid #16303d; box-shadow:8px 9px 0 #16303d; background:#fffdf8; }
-  .modal-box .stage, .modal-box label { font-family:'Anton',sans-serif; letter-spacing:.03em; -webkit-text-stroke:.6px #16303d; text-shadow:1px 1px 0 #16303d; }
-  .modal-box button { border:3px solid #16303d; font-family:'Anton',sans-serif; letter-spacing:.02em; box-shadow:3px 3px 0 #16303d; }
+  .modal-box .card { border:4px solid #16303d; box-shadow:8px 9px 0 #16303d; background:#fffdfb; }
+  .modal-box .stage, .modal-box label { font-family:'Architects Daughter',cursive; letter-spacing:.01em; color:#16303d; }
+  .modal-box button { border:3px solid #16303d; font-family:'Patrick Hand',cursive; letter-spacing:.01em; box-shadow:3px 3px 0 #16303d; }
+  .modal-box button.plain { color:#16303d; }
   .live-top { display:flex; justify-content:space-between; align-items:center; }
   #kuihAvatar { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); margin:0; z-index:40; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; filter:drop-shadow(4px 6px 0 rgba(22,48,61,.45)) drop-shadow(0 8px 14px rgba(22,48,61,.28)); }
   #kuihAvatar:active { cursor:grabbing; }
