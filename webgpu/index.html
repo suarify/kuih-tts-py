@@ -188,17 +188,67 @@ function bubble(kind, text) {
 }
 
 // --- WebGPU probe ---
+async function probeAdapter(powerPreference) {
+  try {
+    return await navigator.gpu.requestAdapter(powerPreference ? { powerPreference } : undefined);
+  } catch (e) {
+    return null;
+  }
+}
+function adapterSummary(a) {
+  if (!a) return 'null';
+  const info = a.info || {};
+  const mb = (n) => Math.round(n / 1048576) + 'MB';
+  return (info.vendor || '?') + '/' + (info.architecture || '?') +
+    ' shader-f16=' + a.features.has('shader-f16') +
+    ' maxStorageBufferBindingSize=' + mb(a.limits.maxStorageBufferBindingSize) +
+    ' maxBufferSize=' + mb(a.limits.maxBufferSize);
+}
+let adapterWrapperInstalled = false;
+// WebLLM internally requests a high-performance adapter and throws
+// "Unable to find a compatible GPU" when that returns null, even if a
+// default adapter exists. Fall back to the default adapter in that case.
+function installHighPerformanceAdapterFallback() {
+  if (adapterWrapperInstalled || !navigator.gpu?.requestAdapter) return;
+  adapterWrapperInstalled = true;
+  try {
+    const orig = navigator.gpu.requestAdapter.bind(navigator.gpu);
+    navigator.gpu.requestAdapter = async (opts) => {
+      const a = await orig(opts);
+      if (a || !opts || opts.powerPreference !== 'high-performance') return a;
+      const d = await orig();
+      if (d) log('WebGPU: high-performance adapter unavailable; falling back to the default adapter for WebLLM.');
+      return d;
+    };
+  } catch (e) {
+    log('Could not install adapter fallback wrapper: ' + e.message);
+  }
+}
+async function waitForAdapter(attempts = 10, delayMs = 2000) {
+  installHighPerformanceAdapterFallback();
+  for (let i = 1; i <= attempts; i++) {
+    const high = await probeAdapter('high-performance');
+    const effective = high || await probeAdapter(undefined);
+    if (effective) {
+      log('GPU adapter (' + (high ? 'high-performance' : 'default fallback') + '): ' + adapterSummary(effective));
+      return effective;
+    }
+    log('Waiting for a WebGPU adapter… attempt ' + i + '/' + attempts + ' returned none (GPU process may be recovering).');
+    setLoad(0.02, 'Waiting for GPU adapter… attempt ' + i + '/' + attempts);
+    await new Promise((r) => setTimeout(r, delayMs));
+  }
+  return null;
+}
 (async () => {
   try {
     if (!navigator.gpu) { $('gpuBadge').textContent = 'WebGPU unavailable in this browser'; return; }
-    const adapter = await navigator.gpu.requestAdapter();
-    if (!adapter) { $('gpuBadge').textContent = 'no WebGPU adapter'; return; }
-    let info = '';
-    try {
-      const i = await adapter.requestAdapterInfo();
-      info = i.description || i.device || '';
-    } catch (e) {}
-    $('gpuBadge').textContent = 'WebGPU ready' + (info ? ': ' + info.slice(0, 48) : '');
+    const adapter = await probeAdapter('high-performance') || await probeAdapter(undefined);
+    if (!adapter) { $('gpuBadge').textContent = 'no WebGPU adapter (GPU process may need a Chrome restart)'; return; }
+    const info = adapter.info || {};
+    const label = info.description || info.device || ((info.vendor || '') + '/' + (info.architecture || ''));
+    $('gpuBadge').textContent = 'WebGPU ready: ' + label.slice(0, 40) +
+      ' · f16=' + adapter.features.has('shader-f16') +
+      ' · storage=' + Math.round(adapter.limits.maxStorageBufferBindingSize / 1048576) + 'MB';
   } catch (e) {
     $('gpuBadge').textContent = 'WebGPU probe failed';
   }
@@ -220,11 +270,11 @@ async function loadAllModels() {
       qwen05: { label: 'Qwen2.5 0.5B', f16: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC', f32: 'Qwen2.5-0.5B-Instruct-q4f32_1-MLC' },
     };
     const catalog = MODELS[$('llmModel').value] || MODELS.gemma4;
-    let hasF16 = false;
-    try {
-      const adapter = await navigator.gpu.requestAdapter();
-      hasF16 = !!adapter?.features?.has('shader-f16');
-    } catch (e) {}
+    const adapter = await waitForAdapter();
+    if (!adapter) {
+      throw new Error('No WebGPU adapter is currently available (requestAdapter returned null for high-performance and default). The GPU process is likely wedged from earlier shader compiles — fully restart Chrome, then try again. Qwen2.5 0.5B is the proven-loadable model on this GPU.');
+    }
+    const hasF16 = adapter.features.has('shader-f16');
     const order = (hasF16 ? [catalog.f16, catalog.f32] : [catalog.f32]).filter(Boolean);
     log('LLM: loading ' + catalog.label + ' (shader-f16: ' + hasF16 + ', trying ' + order.join(' then ') + ')…');
     const webllm = await import('https://esm.run/@mlc-ai/web-llm');
@@ -256,6 +306,10 @@ async function loadAllModels() {
             } catch (clearErr) {
               log('Cache clear failed: ' + clearErr.message);
             }
+          }
+          if (attempt < 3 && /gpu|adapter|shader/i.test(e.message)) {
+            log('GPU adapter may be recovering; waiting before retry…');
+            await new Promise((r) => setTimeout(r, 2500));
           }
         }
       }
@@ -310,7 +364,7 @@ async function loadAllModels() {
   } catch (e) {
     log('Model load failed: ' + e.message);
     setLoad(null, 'Load failed: ' + e.message);
-    setStatus('Model load failed — see log. Try the lighter Gemma 3 1B model, or a browser with WebGPU enabled.');
+    setStatus('Model load failed — see log. Try Qwen2.5 0.5B (proven here), fully restart Chrome if the adapter is null, or use the server tester on port 8001.');
   } finally {
     btn.disabled = false;
     $('loadRow').classList.add('hidden');

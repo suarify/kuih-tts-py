@@ -69,9 +69,14 @@ text box under the live card tests LLM→TTS without a microphone.
   lack `shader-f16` (required by q4f16 builds). The loader therefore
   picks q4f32 when shader-f16 is absent, retries each variant up to
   3 times reusing already-cached shards, and clears the browser model
-  caches automatically after cache/quota errors before retrying. If a
-  load still fails, refresh the page and try again, or pick a lighter
-  model (Gemma 3 1B / Qwen2.5-0.5B).
+  caches automatically after cache/quota errors before retrying. It
+  also probes the WebGPU adapter before loading (logging vendor,
+  shader-f16, and storage-buffer limits, waiting/retrying while the
+  GPU process recovers) and falls back to the default adapter when
+  WebLLM's internal high-performance request returns null — otherwise
+  it throws “Unable to find a compatible GPU”. If a load still fails,
+  refresh the page and try again, fully restart Chrome if the adapter
+  stays null, or pick a lighter model (Gemma 3 1B / Qwen2.5-0.5B).
 - **Model size is the trade-off knob:** Gemma 4 E2B is the smartest
   option but needs ~3.4 GB VRAM and a multi-GB first download; Gemma 3
   1B (~0.7 GB VRAM) and Qwen3-1.7B (~2.0 GB) are lighter fallbacks in
