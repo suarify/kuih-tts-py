@@ -176,17 +176,22 @@
   #kuihAvatar.state-listening .hear-cue { display:inline; animation:hearCue .55s ease-in-out infinite alternate; transform-box:fill-box; transform-origin:center; }
   @keyframes hearCue { from{transform:rotate(-6deg) scale(.95);} to{transform:rotate(4deg) scale(1.06);} }
   /* Centered logo header, avatar on top, conversation beside Log on desktop */
-  .header-row { position:relative; display:flex; align-items:center; justify-content:center; margin:0 0 1rem; min-height:62px; }
+  .header-row { position:relative; display:flex; align-items:center; justify-content:center; margin:0 0 1rem; min-height:62px; text-align:center; }
   .top-controls { position:absolute; right:0; top:0; display:flex; gap:.5rem; }
   .top-controls button { border-radius:999px; min-width:2.8rem; margin:0; }
-  .bottom-area { max-width:1120px; margin:72vh auto 2rem; display:flex; flex-direction:column; gap:1rem; align-items:stretch; }
-  .bottom-dock { width:100%; display:flex; flex-direction:column; align-items:center; gap:.55rem; }
+  #kuihAvatar #liveBtn {
+    position:absolute; left:50%; bottom:-26px; translate:-50% 0; z-index:3;
+    font-size:.82rem; padding:.38rem .9rem; margin:0; white-space:nowrap;
+    border-width:2.5px; box-shadow:2px 3px 0 #16303d;
+  }
+  .bottom-area { max-width:1120px; margin:72vh auto 2rem; display:flex; flex-direction:column; gap:1rem; align-items:stretch; text-align:center; }
+  .bottom-dock { width:100%; display:flex; flex-direction:column; align-items:center; gap:.55rem; text-align:center; }
   .bottom-dock #liveLog { width:100%; max-height:240px; overflow-y:auto; }
-  .bottom-dock #liveBtn { min-width:250px; font-size:1.15rem; margin:0; }
   .bottom-dock #loadingBlock { width:100%; }
   .bottom-dock #loadText, .bottom-dock #loadStatus, #liveStatus, #liveLevelBar { display:none !important; }
-  .bottom-dock #typeToggle { font-size:.95rem; padding:.35rem .8rem; margin:0; }
-  .bottom-dock #typeBox { width:100%; }
+  .bottom-dock .live-user, .bottom-dock .live-bot { margin-left:auto; margin-right:auto; text-align:center; max-width:100%; }
+  details.card > summary { text-align:center; }
+  #log { text-align:center; }
   #logCard { width:100%; margin:0; }
   @media (min-width:900px) {
     .bottom-area { flex-direction:row; align-items:flex-start; }
@@ -331,7 +336,7 @@
   </div>
 </div>
 
-<div id="kuihAvatar" class="state-idle avatar-hop" aria-hidden="true">
+<div id="kuihAvatar" class="state-idle avatar-hop">
   <div class="level-glow"></div>
   <div class="level-arc"></div>
   <div class="wave-ripple r1"></div>
@@ -376,6 +381,7 @@
       </g>
     </g>
   </svg>
+  <button id="liveBtn" type="button">Start live conversation</button>
 </div>
 
 <div class="bottom-area">
@@ -386,9 +392,9 @@
     <div class="hint" id="loadStatus"></div>
   </div>
   <div id="liveLog"></div>
-  <button id="liveBtn" type="button">Start live conversation</button>
   <div class="hint" id="liveStatus">Load the models first.</div>
   <div id="liveLevelBar" style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0;width:100%"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
+  <!-- Hidden for this voice-only build: typed-message box, example chat button and always-disabled audio player
   <button id="typeToggle" class="plain" type="button">⌨ Type a message instead</button>
   <div id="typeBox" class="hidden" style="margin-top:.3rem">
     <label for="askText">Type a message (mic-less test)</label>
@@ -397,7 +403,6 @@
       <button id="askBtn" type="button" disabled>Ask</button>
     </div>
   </div>
-  <!-- Example chat button and always-disabled audio player hidden for this test build
   <button id="seedBtn" class="plain" type="button" disabled>Example chat (from the LFM2 demo)</button>
   <audio id="player" controls preload="none" style="width:100%;margin-top:.6rem"></audio>
   -->
@@ -682,7 +687,7 @@ async function loadAllModels() {
     modelsReady = true;
     llmStuckCount = 0;
     $('liveBtn').disabled = false;
-    $('askBtn').disabled = false;
+    if ($('askBtn')) $('askBtn').disabled = false;
     setStatus('Models ready. Press Start, or type a message below.');
     setAvatar('idle');
   } catch (e) {
@@ -730,7 +735,7 @@ $('saveSettingsBtn').addEventListener('click', async () => {
   lfmModel = null;
   modelsReady = false;
   $('liveBtn').disabled = true;
-  $('askBtn').disabled = true;
+  if ($('askBtn')) $('askBtn').disabled = true;
   setAvatar('idle');
   setStatus('Reloading models with the new settings…');
   log('Save model: stopped conversation, reloading models…');
@@ -741,12 +746,14 @@ $('saveSettingsBtn').addEventListener('click', async () => {
   }
 });
 
-// Typed-message box stays tucked away until the user opens it.
-$('typeToggle').addEventListener('click', () => {
-  const opened = $('typeBox').classList.toggle('hidden');
-  $('typeToggle').textContent = opened ? '⌨ Type a message instead' : '⌨ Hide typed message';
-  if (!opened) $('askText').focus();
-});
+// Typed-message box is HTML-commented out in this voice-only build.
+if ($('typeToggle')) {
+  $('typeToggle').addEventListener('click', () => {
+    const opened = $('typeBox').classList.toggle('hidden');
+    $('typeToggle').textContent = opened ? '⌨ Type a message instead' : '⌨ Hide typed message';
+    if (!opened) $('askText').focus();
+  });
+}
 
 // Info icon: read every model and device detail from the live runtime, never
 // hardcoded, so the card always reflects what is actually running here.
@@ -1244,16 +1251,18 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
   return reply;
 }
 
-$('askBtn').addEventListener('click', async () => {
-  const text = $('askText').value.trim();
-  if (!text || !modelsReady) return;
-  $('askText').value = '';
-  bubble('user', text);
-  setAvatar('listening');
-  const botEl = bubble('bot', '');
-  await askAndSpeak(text, botEl);
-  if (liveActive) setStatus('Listening... speak now');
-});
+if ($('askBtn')) {
+  $('askBtn').addEventListener('click', async () => {
+    const text = $('askText').value.trim();
+    if (!text || !modelsReady) return;
+    $('askText').value = '';
+    bubble('user', text);
+    setAvatar('listening');
+    const botEl = bubble('bot', '');
+    await askAndSpeak(text, botEl);
+    if (liveActive) setStatus('Listening... speak now');
+  });
+}
 // --- ASR (Whisper ONNX) ---
 function resample16k(samples, fromRate) {
   if (fromRate === 16000) return samples;
@@ -1928,7 +1937,8 @@ $('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else 
 // Sticky draggable kuih: stays centred on screen while scrolling, can be
 // dragged anywhere, and a plain click smiles + starts (loading models first).
 let kuihDrag = null, kuihDragMoved = false, kuihSmileTimer = null;
-function kuihTap() {
+function kuihTap(e) {
+  if (e?.target?.closest?.('#liveBtn')) return;
   if (kuihDragMoved) { kuihDragMoved = false; return; }
   const el = $('kuihAvatar');
   el.classList.add('smile-tap');
@@ -1939,6 +1949,7 @@ function kuihTap() {
 }
 const avatarEl = $('kuihAvatar');
 avatarEl.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('#liveBtn')) return;
   const r = avatarEl.getBoundingClientRect();
   kuihDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origLeft: r.left, origTop: r.top, w: r.width, h: r.height };
   kuihDragMoved = false;
@@ -1959,7 +1970,7 @@ const endKuihDrag = (e) => { if (kuihDrag && e.pointerId === kuihDrag.id) kuihDr
 avatarEl.addEventListener('pointerup', endKuihDrag);
 avatarEl.addEventListener('pointercancel', endKuihDrag);
 avatarEl.addEventListener('click', kuihTap);
-avatarEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kuihDragMoved = false; kuihTap(); } });
+avatarEl.addEventListener('keydown', (e) => { if (e.target.closest('#liveBtn')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kuihDragMoved = false; kuihTap(); } });
 
 // 16 Malaysian kuih shapes (same art set as the main demo). Selecting one in
 // Settings swaps the avatar body while keeping eyes, arms, mouth and gestures.
