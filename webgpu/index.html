@@ -151,6 +151,10 @@
         <option value="wifecake">Wife Cake</option>
         <option value="bakul">Kuih Bakul</option>
       </select>
+      <div id="avatarPreview" style="margin-top:.4rem;display:flex;align-items:center;gap:.6rem">
+        <span id="avatarPreviewArt" style="width:76px;height:76px;display:inline-flex;align-items:center;justify-content:center"></span>
+        <span class="hint" style="margin:0">Live preview. Changing the avatar alone needs no model reload — just press Save.</span>
+      </div>
     </div>
   </div>
   <div class="row">
@@ -200,9 +204,16 @@
   <div class="modal-box">
     <div class="card" style="margin:0">
       <button id="infoClose" class="plain" type="button" style="float:right">×</button>
-      <span class="stage">ABOUT THIS TEST</span>
-      <p class="hint" style="font-size:1rem"><strong>What we're trying to do:</strong> test the capability of Kuih to answer conversationally in Malay, mixing English and Mandarin naturally, with no Markdown so replies sound like a real voice conversation. Everything runs locally in your browser — no server, no uploads.</p>
-      <div id="infoModels" class="hint" style="font-size:1rem"></div>
+      <span class="stage">WHAT THIS EXPERIMENT PROVES</span>
+      <p class="hint" style="font-size:1rem"><strong>The hypothesis:</strong> a 1MB Kuih TTS voice can hold a natural, real-time conversation in Malay (mixing English and Mandarin, no Markdown) when the LLM, speech recognition and TTS all run locally in the browser on WebGPU — no server, no API key, no uploads. This is a capability test for Kuih answering in Malay, including on weak or older GPUs using hand-written LFM2 WebGPU kernels.</p>
+      <span class="stage">MODELS &amp; DEVICE IN USE</span>
+      <div id="infoModels" class="hint" style="font-size:1rem;white-space:pre-line"></div>
+      <div id="infoDevice" class="hint" style="font-size:1rem;white-space:pre-line"></div>
+      <span class="stage">SOURCE &amp; SELF-HOST</span>
+      <p class="hint" style="font-size:1rem">
+        <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">github.com/suarify/kuih-tts</a> — this in-browser WebGPU tool (<code>webgpu/</code>), the main Kuih demo, and the npm package <code>@suarify/kuih-tts</code>. Clone and serve locally with <code>python -m http.server 8020</code>, then open <code>/webgpu/</code> on localhost (HTTPS or localhost is required for WebGPU and mic).<br>
+        <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">github.com/suarify/kuih-tts-py</a> — self-hosted Pipecat voice-bot server tester with Docker Compose (Qwen2.5-1.5B + Scicom ASR + Kuih TTS) for higher-quality replies.
+      </p>
       <p class="hint">Models download once into your browser cache, then run offline. Use headphones so the bot does not hear its own voice as your next turn.</p>
     </div>
   </div>
@@ -250,10 +261,13 @@
   <div class="hint" id="liveStatus">Load the models first.</div>
   <div style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
   <div id="liveLog"></div>
-  <label for="askText">Or type a message (mic-less test)</label>
-  <div style="display:flex;gap:.5rem;align-items:flex-end">
-    <input type="text" id="askText" placeholder="Type something..." style="flex:1">
-    <button id="askBtn" type="button" disabled>Ask</button>
+  <button id="typeToggle" class="plain" type="button">⌨ Type a message instead</button>
+  <div id="typeBox" class="hidden" style="margin-top:.5rem">
+    <label for="askText">Type a message (mic-less test)</label>
+    <div style="display:flex;gap:.5rem;align-items:flex-end">
+      <input type="text" id="askText" placeholder="Type something..." style="flex:1">
+      <button id="askBtn" type="button" disabled>Ask</button>
+    </div>
   </div>
   <!-- Example chat button and always-disabled audio player hidden for this test build
   <button id="seedBtn" class="plain" type="button" disabled>Example chat (from the LFM2 demo)</button>
@@ -265,6 +279,11 @@
   <summary>Log</summary>
   <div id="log">Ready. Load models to begin.</div>
 </details>
+
+<p class="hint" style="text-align:center">Experiment source &amp; self-hosting:
+  <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">github.com/suarify/kuih-tts</a> (this browser tool) ·
+  <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">github.com/suarify/kuih-tts-py</a> (self-hosted server tester)
+</p>
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
@@ -555,7 +574,15 @@ async function loadAllModels() {
 }
 $('loadBtn').addEventListener('click', loadAllModels);
 function closeSettings() { $('settingsModal').classList.add('hidden'); }
-$('settingsBtn').addEventListener('click', () => $('settingsModal').classList.remove('hidden'));
+let settingsSnapshot = null;
+const snapshotModelSettings = () => JSON.stringify([
+  $('llmEngine').value, $('llmModel').value, $('asrModel').value,
+  $('voice').value, $('thinkingToggle').checked, $('systemPrompt').value,
+]);
+$('settingsBtn').addEventListener('click', () => {
+  settingsSnapshot = snapshotModelSettings();
+  $('settingsModal').classList.remove('hidden');
+});
 $('settingsClose').addEventListener('click', closeSettings);
 $('settingsModal').addEventListener('click', (e) => { if (e.target.id === 'settingsModal') closeSettings(); });
 document.addEventListener('keydown', (e) => {
@@ -567,6 +594,12 @@ document.addEventListener('keydown', (e) => {
 // Save model: stop the conversation, reload with the new settings, start again.
 $('saveSettingsBtn').addEventListener('click', async () => {
   closeSettings();
+  // Avatar changes are previewed live and need no model reload.
+  if (settingsSnapshot !== null && settingsSnapshot === snapshotModelSettings()) {
+    log('Settings saved (avatar only — models stay ready, no reload needed).');
+    return;
+  }
+  settingsSnapshot = snapshotModelSettings();
   const wasLive = liveActive;
   if (wasLive) stopLive();
   llmEngine = null;
@@ -584,24 +617,44 @@ $('saveSettingsBtn').addEventListener('click', async () => {
   }
 });
 
-// Info icon: what model is actually in use and what this test is for.
-const LLM_LABELS = { gemma4: 'Gemma 4 E2B', qwen3: 'Qwen3 1.7B', gemma3: 'Gemma 3 1B', qwen05: 'Qwen2.5 0.5B' };
+// Typed-message box stays tucked away until the user opens it.
+$('typeToggle').addEventListener('click', () => {
+  const opened = $('typeBox').classList.toggle('hidden');
+  $('typeToggle').textContent = opened ? '⌨ Type a message instead' : '⌨ Hide typed message';
+  if (!opened) $('askText').focus();
+});
+
+// Info icon: read every model and device detail from the live runtime, never
+// hardcoded, so the card always reflects what is actually running here.
 function updateInfoModels() {
-  const engine = $('llmEngine').value === 'lfm2kernel'
-    ? 'LFM2 custom WebGPU kernels (LFM2.5-230M Q4_0 GGUF)' + (lfmModel ? ' [active]' : ' [sanity-probe fallback to WebLLM on this GPU]')
-    : 'WebLLM: ' + (LLM_LABELS[$('llmModel').value] || $('llmModel').value) + ' [' + (llmEngine?.modelId || 'not loaded') + ']';
-  const asr = $('asrModel').value === 'scicom-transducer' ? 'Scicom Transducer (ONNX WASM)'
-    : $('asrModel').value === 'scicom-ctc' ? 'Scicom CTC (ONNX WASM)'
-    : $('asrModel').value + ' (ONNX)';
-  const avatarName = (typeof KUIH_ART !== 'undefined' && KUIH_ART[$('kuihAvatarType').value]) ? KUIH_ART[$('kuihAvatarType').value].name : 'Kuih Lapis';
+  const chosen = (id) => $(id).selectedOptions[0]?.textContent?.trim() || '';
+  const llm = lfmModel
+    ? 'LFM2 custom kernels (loaded)' + (lfmModel.deviceInfo ? ' · ' + JSON.stringify(lfmModel.deviceInfo()) : '')
+    : (llmEngine?.modelId || (modelsReady ? chosen('llmModel') : 'not loaded yet'));
+  const asr = scicom ? 'Scicom ' + scicom.kind + ' (loaded)'
+    : (asrPipe?.model || (modelsReady ? chosen('asrModel') : 'not loaded yet'));
+  const tts = ttsInst ? (ttsInst.voice || $('voice').value) + ' · ' + ttsInst.provider
+    : (modelsReady ? $('voice').value + ' (not loaded yet)' : 'not loaded yet');
+  const avatarName = (typeof KUIH_ART !== 'undefined' && KUIH_ART[$('kuihAvatarType').value]) ? KUIH_ART[$('kuihAvatarType').value].name : chosen('kuihAvatarType');
   $('infoModels').textContent =
-    'Models in use:\n' +
-    'LLM: ' + engine + '\n' +
+    'LLM: ' + llm + '\n' +
     'ASR: ' + asr + '\n' +
-    'TTS: Kuih 1MB Fast, voice ' + $('voice').value + ' (ONNX WASM)\n' +
-    'Avatar: ' + avatarName;
+    'TTS: ' + tts + '\n' +
+    'Avatar: ' + avatarName + '\n' +
+    'Thinking: ' + ($('thinkingToggle').checked ? 'on' : 'off');
 }
-$('infoBtn').addEventListener('click', () => { updateInfoModels(); $('infoModal').classList.remove('hidden'); });
+async function updateInfoDevice() {
+  try {
+    if (!navigator.gpu) { $('infoDevice').textContent = 'Device: WebGPU unavailable in this browser'; return; }
+    const adapter = await probeAdapter();
+    $('infoDevice').textContent = adapter
+      ? 'Device (detected): ' + adapterSummary(adapter)
+      : 'Device: no WebGPU adapter available right now';
+  } catch (e) {
+    $('infoDevice').textContent = 'Device probe failed: ' + e.message;
+  }
+}
+$('infoBtn').addEventListener('click', () => { updateInfoModels(); updateInfoDevice(); $('infoModal').classList.remove('hidden'); });
 $('infoClose').addEventListener('click', () => $('infoModal').classList.add('hidden'));
 $('infoModal').addEventListener('click', (e) => { if (e.target.id === 'infoModal') $('infoModal').classList.add('hidden'); });
 
@@ -743,17 +796,17 @@ function makeThinkStripper() {
 }
 
 // Safety net for Markdown that slips past the system prompt: strip all
-// Markdown so the conversation bubble and spoken audio are plain speech.
-function stripMarkdown(s) {
+// Markdown syntax while keeping normal word spacing intact.
+function cleanMdFragment(s) {
   return String(s || '')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
-    .replace(/^\s{0,3}>\s?/gm, '')
-    .replace(/^\s*[-+*]\s+/gm, '')
-    .replace(/^\s*\d+[.)]\s+/gm, '')
+    .replace(/^\s{0,3}#{1,6}[ \t]+/gm, '')
+    .replace(/^\s{0,3}>[ \t]?/gm, '')
+    .replace(/^\s*[-+*][ \t]+/gm, '')
+    .replace(/^\s*\d+[.)][ \t]+/gm, '')
     .replace(/^\s*\|.*\|\s*$/gm, ' ')
     .replace(/^\s*:?-{3,}:?(\s*\|.*)?$/gm, ' ')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
@@ -761,28 +814,57 @@ function stripMarkdown(s) {
     .replace(/\*([^*\n]+)\*/g, '$1')
     .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:]|$)/g, '$1$2')
     .replace(/~~([^~]+)~~/g, '$1')
-    .replace(/<[^>\n]{1,80}>/g, '')
+    .replace(/<[^>\n]{1,80}>/g, '');
+}
+function stripMarkdown(s) {
+  return cleanMdFragment(s)
     .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{2,}/g, '. ')
-    .replace(/\n/g, ' ')
+    .replace(/\s*\n\s*/g, ' ')
     .trim();
 }
-// Streaming-safe Markdown stripper: holds back short tails that could be the
-// beginning of a Markdown token (** , ` , [ , # , etc.) so split tokens never
-// leak stray characters into the bubble or TTS queue.
+// Streaming-safe Markdown stripper: always cleans the accumulated raw reply
+// and emits only the new, safe suffix (holding a short tail so Markdown tokens
+// split across chunks are cleaned with full context and spacing is preserved).
 function makeMdStream() {
-  let buf = '';
+  let raw = '', emitted = '';
   return {
     push(delta, flush = false) {
-      buf += delta || '';
-      let hold = 0;
+      raw += delta || '';
+      let cut = raw.length;
       if (!flush) {
-        const m = buf.slice(-12).match(/(\*\*?|__?|`{1,3}|!?\[[^\]]*|#+|\d+[.)]?|\||<[^>]*?>?|>|-|\s)$/);
-        hold = m ? m[1].length : 0;
+        const win = Math.max(0, raw.length - 100);
+        const tail = raw.slice(win);
+        const MARKERS = ['```', '**', '__', '![', '[', '`', '*', '_', '<'];
+        let earliest = -1;
+        for (const m of MARKERS) {
+          let idx = -1;
+          while ((idx = tail.indexOf(m, idx + 1)) >= 0) {
+            const pos = win + idx;
+            const after = raw.slice(pos + m.length);
+            const closed = (m === '[' || m === '![')
+              ? (after.includes('](') && after.includes(')'))
+              : after.includes(m === '<' ? '>' : m);
+            if (!closed) {
+              if (earliest < 0 || pos < earliest) earliest = pos;
+              break;
+            }
+          }
+        }
+        cut = earliest >= 0 ? earliest : raw.length;
       }
-      const stable = hold ? buf.slice(0, buf.length - hold) : buf;
-      buf = hold ? buf.slice(buf.length - hold) : '';
-      return stripMarkdown(stable);
+      const clean = stripMarkdown(raw.slice(0, cut));
+      const safe = flush ? clean : clean.slice(0, Math.max(0, clean.length - 16));
+      if (!safe.startsWith(emitted)) {
+        if (!flush) return '';
+        let k = 0;
+        while (k < Math.min(safe.length, emitted.length) && safe[k] === emitted[k]) k++;
+        const tailOut = safe.slice(k);
+        emitted = safe;
+        return tailOut;
+      }
+      const out = safe.slice(emitted.length);
+      emitted = safe;
+      return out;
     },
   };
 }
@@ -1711,6 +1793,10 @@ function renderAvatar(kind) {
     shape.innerHTML = '<g transform="translate(34,20) scale(2.75)">' + inner + '</g>';
   }
   $('kuihAvatar').querySelector('svg').setAttribute('aria-label', 'Animated ' + (KUIH_ART[kind]?.name || 'Kuih Lapis') + ' mascot');
+  const preview = $('avatarPreviewArt');
+  if (preview) {
+    preview.innerHTML = (KUIH_ART[kind] || KUIH_ART.lapis).svg.replace('viewBox="0 0 48 48"', 'viewBox="0 0 48 48" style="width:76px;height:76px"');
+  }
 }
 $('kuihAvatarType').addEventListener('change', (e) => renderAvatar(e.target.value));
 renderAvatar($('kuihAvatarType').value);
@@ -1731,6 +1817,7 @@ window.__webgpuTest = {
   transcribeSamples,
   makeThinkStripper,
   stripMarkdown,
+  makeMdStream,
   renderAvatar,
   updateInfoModels,
   interruptGateForTest: (loudMs, interimText, botText, audioPlaying = true) => { const s = currentBotText; currentBotText = botText || ''; const g = interruptGate({ loudMs, interimText, audioPlaying }); currentBotText = s; return g; },

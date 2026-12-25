@@ -31,6 +31,22 @@ python3 -m http.server 8020
 # then open http://localhost:8020/
 ```
 
+## What this experiment proves
+
+The hypothesis: a **1MB Kuih TTS voice can hold a natural real-time
+conversation in Malay** (mixing English and Mandarin, plain spoken replies
+with no Markdown) when the LLM, ASR and TTS all run locally in the browser
+on WebGPU — no server, no API key, no uploads — including on weak or older
+GPUs via hand-written LFM2 WGSL kernels. The ⓘ button shows the detected
+device and the models actually loaded, never hardcoded strings.
+
+Source and self-hosting:
+- `https://github.com/suarify/kuih-tts` — this `webgpu/` tool, the main
+  demo, and the `@suarify/kuih-tts` npm package.
+- `https://github.com/suarify/kuih-tts-py` — self-hosted Pipecat server
+  tester with Docker Compose (Qwen2.5-1.5B + Scicom ASR + Kuih TTS) for
+  higher-quality conversational replies.
+
 Use a recent Chrome/Edge with WebGPU enabled and a GPU with enough VRAM
 for the model you pick (the header badge shows the detected adapter).
 Pick **Load models**, wait for the progress bar to finish (it includes
@@ -38,7 +54,9 @@ a short warmup generation so first-reply shader compilation happens
 here, not on your first question), then press
 **Start live conversation** (or click the kuih) and talk — headphones
 recommended so the bot's voice is not picked up as your next turn. The
-text box under the live card tests LLM→TTS without a microphone.
+**⌨ Type a message instead** toggle under the live card reveals the text
+box to test LLM→TTS without a microphone (hidden by default). Changing the
+kuih avatar in Settings previews live and saves without reloading models.
 
 ## Notes and limits (v1)
 
