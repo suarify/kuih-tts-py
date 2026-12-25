@@ -568,9 +568,26 @@ async function askAndSpeak(userText, bubbleEl) {
         const clause = takeClause(buffer);
         if (clause) { buffer = clause.remain; queue.push(clause.piece); wake(); }
       };
-      for await (const chunk of chunks) {
-        if (myGen !== generationId) break;
-        const rawDelta = chunk.choices?.[0]?.delta?.content || '';
+      const iterator = chunks[Symbol.asyncIterator]();
+      const TIMEOUT = Symbol('llm-timeout');
+      while (true) {
+        if (myGen !== generationId) { try { await iterator.return?.(); } catch (e) {} break; }
+        // Watchdog: a stalled WebLLM stream (GPU hiccup/device trouble)
+        // otherwise hangs forever with no error and no reply.
+        const timeoutMs = loggedFirst ? 30000 : 20000;
+        const step = await Promise.race([
+          iterator.next(),
+          new Promise((r) => setTimeout(() => r(TIMEOUT), timeoutMs)),
+        ]);
+        if (step === TIMEOUT) {
+          log('LLM: no tokens for ' + Math.round(timeoutMs / 1000) + 's — generation appears stuck; interrupting it.');
+          try { llmEngine.interruptGenerate(); } catch (e) {}
+          try { await iterator.return?.(); } catch (e) {}
+          if (bubbleEl && !fullReply) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(LLM stuck — no tokens received, see log)';
+          break;
+        }
+        if (step.done) break;
+        const rawDelta = step.value.choices?.[0]?.delta?.content || '';
         if (!rawDelta) continue;
         handleVisible(stripper.push(rawDelta));
       }
