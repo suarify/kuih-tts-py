@@ -123,29 +123,39 @@
   body.live-on .live-blur { opacity:1; }
   body.live-on #liveLog .live-user, body.live-on #liveLog .live-bot,
   body.live-on #liveBtn { position:relative; z-index:35; }
-  /* Wave indicator around the avatar for talking + listening */
-  #kuihAvatar .wave-halo {
-    position:absolute; left:50%; top:50%; width:356px; height:356px;
+  /* Soft, obvious level ring around the avatar (mic + playback mirrored) */
+  #kuihAvatar .level-glow {
+    position:absolute; left:50%; top:50%; width:348px; height:348px;
+    transform:translate(-50%,-50%) scale(calc(.96 + var(--mic, 0) * .18));
+    border-radius:50%; pointer-events:none; opacity:calc(.12 + var(--mic, 0) * .75);
+    background:radial-gradient(circle, rgba(242,139,168,.48) 0%, rgba(246,196,69,.34) 48%, rgba(143,208,160,.28) 68%, transparent 76%);
+    filter:blur(12px); transition:opacity .12s, transform .08s;
+  }
+  #kuihAvatar .level-arc {
+    position:absolute; left:50%; top:50%; width:342px; height:342px;
     transform:translate(-50%,-50%); border-radius:50%; pointer-events:none; opacity:0;
-    background:repeating-conic-gradient(from 0deg, #16303d 0deg 2deg, transparent 2deg 12deg);
-    -webkit-mask:radial-gradient(transparent 0 155px, #000 157px 172px, transparent 174px);
-    mask:radial-gradient(transparent 0 155px, #000 157px 172px, transparent 174px);
-    transition:opacity .2s;
+    background:conic-gradient(from -90deg,
+      #F28BA8 0deg,
+      #F6C445 calc(var(--mic, 0) * 180deg),
+      #5FAE72 calc(var(--mic, 0) * 360deg),
+      rgba(22,48,61,.12) calc(var(--mic, 0) * 360deg) 360deg);
+    -webkit-mask:radial-gradient(transparent 0 155px, #000 157px 168px, transparent 170px);
+    mask:radial-gradient(transparent 0 155px, #000 157px 168px, transparent 170px);
+    filter:drop-shadow(0 0 6px rgba(242,139,168,.45));
+    transition:opacity .25s;
   }
   #kuihAvatar .wave-ripple {
-    position:absolute; left:50%; top:50%; width:299px; height:299px;
-    transform:translate(-50%,-50%); border-radius:50%; border:3px solid #16303d;
-    opacity:0; pointer-events:none;
+    position:absolute; left:50%; top:50%; width:300px; height:300px;
+    transform:translate(-50%,-50%); border-radius:50%;
+    border:2.5px solid rgba(22,48,61,.42); pointer-events:none; opacity:0;
   }
-  #kuihAvatar.state-talking .wave-halo, #kuihAvatar.state-listening .wave-halo,
+  #kuihAvatar.state-talking .level-glow, #kuihAvatar.state-listening .level-glow,
+  #kuihAvatar.state-talking .level-arc, #kuihAvatar.state-listening .level-arc,
   #kuihAvatar.state-talking .wave-ripple, #kuihAvatar.state-listening .wave-ripple { display:inline; }
-  #kuihAvatar.state-talking .wave-halo { opacity:.9; animation:haloTalk .45s ease-in-out infinite alternate; }
-  #kuihAvatar.state-listening .wave-halo { opacity:calc(.15 + var(--mic, 0) * .85); animation:haloListen .5s ease-in-out infinite alternate; }
-  #kuihAvatar.state-talking .wave-ripple, #kuihAvatar.state-listening .wave-ripple { animation:ripple 1.2s ease-out infinite; }
-  #kuihAvatar.state-talking .wave-ripple.r2, #kuihAvatar.state-listening .wave-ripple.r2 { animation-delay:.6s; }
-  @keyframes haloTalk { from{transform:translate(-50%,-50%) rotate(0deg) scale(1);} to{transform:translate(-50%,-50%) rotate(6deg) scale(1.06);} }
-  @keyframes haloListen { from{transform:translate(-50%,-50%) rotate(0deg) scale(calc(.98 + var(--mic, 0) * .04));} to{transform:translate(-50%,-50%) rotate(-6deg) scale(calc(1.02 + var(--mic, 0) * .10));} }
-  @keyframes ripple { 0%{transform:translate(-50%,-50%) scale(1);opacity:.6;} 100%{transform:translate(-50%,-50%) scale(1.32);opacity:0;} }
+  #kuihAvatar.state-talking .level-arc, #kuihAvatar.state-listening .level-arc { opacity:.95; }
+  #kuihAvatar.state-talking .wave-ripple, #kuihAvatar.state-listening .wave-ripple { animation:ripple 1.6s ease-out infinite; }
+  #kuihAvatar.state-talking .wave-ripple.r2, #kuihAvatar.state-listening .wave-ripple.r2 { animation-delay:.8s; }
+  @keyframes ripple { 0%{transform:translate(-50%,-50%) scale(1);opacity:calc(.15 + var(--mic, 0) * .45);} 100%{transform:translate(-50%,-50%) scale(1.28);opacity:0;} }
   /* Mic-reactive listening ring and hearing cues */
   #kuihAvatar .voice-ring {
     position:absolute; left:50%; top:50%; width:299px; height:299px;
@@ -303,7 +313,8 @@
 <div class="live-blur" aria-hidden="true"></div>
 
 <div id="kuihAvatar" class="state-idle avatar-hop" aria-hidden="true">
-  <div class="wave-halo"></div>
+  <div class="level-glow"></div>
+  <div class="level-arc"></div>
   <div class="wave-ripple r1"></div>
   <div class="wave-ripple r2"></div>
   <div class="voice-ring"></div>
@@ -761,10 +772,20 @@ $('infoClose').addEventListener('click', () => $('infoModal').classList.add('hid
 $('infoModal').addEventListener('click', (e) => { if (e.target.id === 'infoModal') $('infoModal').classList.add('hidden'); });
 
 // --- Audio playback (gapless, faded) ---
-let actx = null, currentSource = null, currentWaiter = null;
+let actx = null, currentSource = null, currentWaiter = null, playAnalyser = null, playMeterTimer = null;
 function ensureCtx() {
   if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
   return actx;
+}
+function ensurePlayAnalyser() {
+  if (!playAnalyser) {
+    playAnalyser = ensureCtx().createAnalyser();
+    playAnalyser.fftSize = 512;
+  }
+  return playAnalyser;
+}
+function setAvatarLevel(v) {
+  $('kuihAvatar').style.setProperty('--mic', Math.max(0, Math.min(1, v)).toFixed(3));
 }
 async function unlockAudio() {
   try {
@@ -777,8 +798,10 @@ async function unlockAudio() {
   } catch (e) {}
 }
 function stopPlayback() {
+  if (playMeterTimer) { clearInterval(playMeterTimer); playMeterTimer = null; }
   if (currentSource) { try { currentSource.stop(); } catch (e) {} currentSource = null; }
   if (currentWaiter) { const w = currentWaiter; currentWaiter = null; w(); }
+  setAvatarLevel(0);
 }
 function samplesToBuffer(samples, sampleRate) {
   const ctx = ensureCtx();
@@ -800,12 +823,25 @@ function playBuffer(audio) {
     gain.gain.linearRampToValueAtTime(0, t0 + audio.duration);
     src.connect(gain);
     gain.connect(ctx.destination);
+    const analyser = ensurePlayAnalyser();
+    gain.connect(analyser);
+    // Mirror the played audio's own level onto the avatar's wave indicator.
+    const meterData = new Float32Array(analyser.fftSize);
+    if (playMeterTimer) clearInterval(playMeterTimer);
+    playMeterTimer = setInterval(() => {
+      if (currentSource !== src) return;
+      analyser.getFloatTimeDomainData(meterData);
+      let sum = 0;
+      for (const v of meterData) sum += v * v;
+      setAvatarLevel(Math.sqrt(sum / meterData.length) * 500);
+    }, 40);
     currentSource = src;
     let settled = false;
     const done = () => {
       if (settled) return;
       settled = true;
-      if (currentSource === src) currentSource = null;
+      if (playMeterTimer) { clearInterval(playMeterTimer); playMeterTimer = null; }
+      if (currentSource === src) { currentSource = null; setAvatarLevel(0); }
       if (currentWaiter === done) currentWaiter = null;
       resolve();
     };
@@ -1620,7 +1656,7 @@ function liveTick() {
   const meter = $('liveLevel');
   const mic = Math.min(1, rms * 400);
   if (meter) meter.style.width = (mic * 100) + '%';
-  $('kuihAvatar').style.setProperty('--mic', mic.toFixed(3));
+  if (!speaking) setAvatarLevel(mic);
   const now = performance.now();
   const botSpeaking = speaking;
   if (!liveRecording && !liveBusy && !botSpeaking) {
@@ -1927,6 +1963,7 @@ window.__webgpuTest = {
   makeThinkStripper,
   stripMarkdown,
   makeMdStream,
+  playBuffer,
   renderAvatar,
   updateInfoModels,
   interruptGateForTest: (loudMs, interimText, botText, audioPlaying = true) => { const s = currentBotText; currentBotText = botText || ''; const g = interruptGate({ loudMs, interimText, audioPlaying }); currentBotText = s; return g; },
