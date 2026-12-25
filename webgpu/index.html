@@ -548,6 +548,7 @@ async function askAndSpeak(userText, bubbleEl) {
     return queue.shift();
   };
   const t0 = performance.now();
+  log('LLM: asking ' + (llmEngine && llmEngine.modelId ? llmEngine.modelId : 'model') + ' (thinking ' + ($('thinkingToggle').checked ? 'on' : 'off') + '): ' + String(userText).slice(0, 100));
   let loggedFirst = false;
   const producer = (async () => {
     try {
@@ -576,6 +577,10 @@ async function askAndSpeak(userText, bubbleEl) {
       handleVisible(stripper.push('', true));
       const fin = splitSentences(buffer, true);
       for (const s of fin.sentences) queue.push(s);
+      return fullReply;
+    } catch (e) {
+      log('LLM generation failed: ' + e.message);
+      if (bubbleEl && !fullReply) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(no reply — LLM failed, see log)';
       return fullReply;
     } finally {
       streamDone = true;
@@ -621,7 +626,8 @@ async function askAndSpeak(userText, bubbleEl) {
     if (myGen === generationId) setAvatar(liveActive ? 'listening' : 'idle');
   }
   let reply = fullReply;
-  try { reply = (await producer) || fullReply; } catch (e) { /* interrupted */ }
+  try { reply = (await producer) || fullReply; } catch (e) { log('LLM producer await failed: ' + e.message); }
+  log('LLM: reply done in ' + Math.round(performance.now() - t0) + ' ms (' + String(reply || '').length + ' chars).');
   if (reply && myGen === generationId) {
     history.push({ role: 'user', content: userText }, { role: 'assistant', content: reply });
     history = history.slice(-6);
@@ -711,19 +717,26 @@ function parseTokens(text) {
 async function loadScicom(kind) {
   const baseT = 'https://huggingface.co/Scicom-intl/Tiny-Malaysian-STT-Transducer/resolve/main/';
   const baseC = 'https://huggingface.co/Scicom-intl/Tiny-Malaysian-STT-CTC/resolve/main/';
-  if (kind === 'ctc') {
-    const [modelBytes, tokBytes] = await Promise.all([fetchCachedBytes(baseC + 'model.int8.onnx'), fetchCachedBytes(baseC + 'tokens.txt')]);
-    return { kind, model: await createOrtSession(modelBytes), tokens: parseTokens(new TextDecoder().decode(tokBytes)) };
-  }
-  const [encB, decB, joiB, tokB] = await Promise.all([
+  // Load BOTH engines (~90 MB total): the non-selected one rescues empty
+  // short-clip results, mirroring the server tester's cross-engine fallback.
+  const [encB, decB, joiB, tokTB, ctcB, tokCB] = await Promise.all([
     fetchCachedBytes(baseT + 'encoder.int8.onnx'), fetchCachedBytes(baseT + 'decoder.int8.onnx'),
     fetchCachedBytes(baseT + 'joiner.int8.onnx'), fetchCachedBytes(baseT + 'tokens.txt'),
+    fetchCachedBytes(baseC + 'model.int8.onnx'), fetchCachedBytes(baseC + 'tokens.txt'),
   ]);
-  return {
-    kind,
+  const transducer = {
+    kind: 'transducer',
     enc: await createOrtSession(encB), dec: await createOrtSession(decB), joi: await createOrtSession(joiB),
-    tokens: parseTokens(new TextDecoder().decode(tokB)),
+    tokens: parseTokens(new TextDecoder().decode(tokTB)),
   };
+  const ctc = {
+    kind: 'ctc',
+    model: await createOrtSession(ctcB),
+    tokens: parseTokens(new TextDecoder().decode(tokCB)),
+  };
+  const primary = kind === 'ctc' ? ctc : transducer;
+  primary.fallback = kind === 'ctc' ? transducer : ctc;
+  return primary;
 }
 let melFilterbank = null;
 function getMelFilterbank() {
@@ -808,14 +821,30 @@ function decodePieces(ids, tokens) {
   for (const id of ids) s += tokens[id] || '';
   return s.replaceAll('▁', ' ').trim();
 }
-async function transcribeScicom(samples48k, rate) {
+function collapseRepeats(text) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  if (words.length < 2) return text;
+  const norm = (w) => w.replace(/[,.;!?]/g, '').toLowerCase();
+  for (let p = 1; p <= Math.floor(words.length / 2); p++) {
+    if (words.length % p !== 0) continue;
+    let ok = true;
+    for (let i = p; i < words.length; i++) if (norm(words[i]) !== norm(words[i % p])) { ok = false; break; }
+    if (ok) return words.slice(0, p).join(' ');
+  }
+  const out = [];
+  for (const w of words) {
+    if (!out.length || norm(out[out.length - 1]) !== norm(w)) out.push(w);
+  }
+  return out.join(' ');
+}
+async function decodeScicom16(s16raw, eng) {
+  eng = eng || scicom;
   const ort = await loadOrtGlobal();
-  const s16 = prepScicom(resample16k(samples48k, rate));
-  const { feats, frames } = kaldiFbank(s16);
+  const { feats, frames } = kaldiFbank(prepScicom(s16raw));
   const x = new ort.Tensor('float32', feats, [1, frames, 80]);
   const xLens = new ort.Tensor('int64', new BigInt64Array([BigInt(frames)]), [1]);
-  if (scicom.kind === 'ctc') {
-    const out = await scicom.model.run({ x, x_lens: xLens });
+  if (eng.kind === 'ctc') {
+    const out = await eng.model.run({ x, x_lens: xLens });
     const lp = out.log_probs || out[Object.keys(out)[0]];
     const lens = out.log_probs_len || out[Object.keys(out)[1]];
     const logp = lp.data;
@@ -829,18 +858,18 @@ async function transcribeScicom(samples48k, rate) {
       if (best !== prev && best !== 0) ids.push(best);
       prev = best;
     }
-    return decodePieces(ids, scicom.tokens);
+    return decodePieces(ids, eng.tokens);
   }
-  const encOut = await scicom.enc.run({ x, x_lens: xLens });
+  const encOut = await eng.enc.run({ x, x_lens: xLens });
   const encData = encOut.encoder_out.data;
   const T = Number(encOut.encoder_out_lens.data[0]);
   let y = [0, 0];
   const ids = [];
   for (let t = 0; t < T; t++) {
     for (let emit = 0; emit < 10; emit++) {
-      const decOut = await scicom.dec.run({ y: new ort.Tensor('int64', new BigInt64Array([BigInt(y[0]), BigInt(y[1])]), [1, 2]) });
+      const decOut = await eng.dec.run({ y: new ort.Tensor('int64', new BigInt64Array([BigInt(y[0]), BigInt(y[1])]), [1, 2]) });
       const encFrame = new ort.Tensor('float32', Float32Array.from(encData.subarray(t * 512, (t + 1) * 512)), [1, 512]);
-      const joiOut = await scicom.joi.run({ encoder_out: encFrame, decoder_out: decOut.decoder_out });
+      const joiOut = await eng.joi.run({ encoder_out: encFrame, decoder_out: decOut.decoder_out });
       const logits = joiOut.logit.data;
       let best = 0, bestV = -Infinity;
       for (let v = 0; v < logits.length; v++) { if (logits[v] > bestV) { bestV = logits[v]; best = v; } }
@@ -849,7 +878,43 @@ async function transcribeScicom(samples48k, rate) {
       y = [y[1], best];
     }
   }
-  return decodePieces(ids, scicom.tokens);
+  return decodePieces(ids, eng.tokens);
+}
+async function transcribeScicom(samples48k, rate) {
+  const raw16 = resample16k(samples48k, rate);
+  let text = await decodeScicom16(raw16);
+  const durS = samples48k.length / Math.max(1, rate);
+  const wordCount = (s) => String(s || '').split(/\s+/).filter(Boolean).length;
+  // Short words often decode empty/single-word on first pass (same issue the
+  // server tester handles): repeat the clip x3 with gaps and keep the fuller
+  // collapsed result.
+  if ((!text && durS < 1.2) || (text && wordCount(text) <= 2 && durS < 2.5)) {
+    let peak = 0;
+    for (const v of raw16) peak = Math.max(peak, Math.abs(v));
+    const scale = peak > 0 && peak < 0.9 ? 0.9 / peak : 1;
+    const gap = new Float32Array(Math.round(0.2 * 16000));
+    const scaled = new Float32Array(raw16.length);
+    for (let i = 0; i < raw16.length; i++) scaled[i] = raw16[i] * scale;
+    const repeated = new Float32Array(scaled.length * 3 + gap.length * 2);
+    repeated.set(scaled, 0);
+    repeated.set(scaled, scaled.length + gap.length);
+    repeated.set(scaled, (scaled.length + gap.length) * 2);
+    const repText = collapseRepeats(await decodeScicom16(repeated));
+    if (wordCount(repText) > wordCount(text)) {
+      log('STT: short-clip retry improved result (' + wordCount(text) + ' -> ' + wordCount(repText) + ' words).');
+      text = repText;
+    }
+  }
+  if ((!text || (wordCount(text) <= 1 && durS < 1.2)) && scicom.fallback) {
+    try {
+      const fbText = await decodeScicom16(raw16, scicom.fallback);
+      if (fbText && wordCount(fbText) > wordCount(text)) {
+        log('STT: fallback engine (' + scicom.fallback.kind + ') recovered transcript: ' + fbText);
+        text = fbText;
+      }
+    } catch (e) { log('STT fallback engine failed: ' + e.message); }
+  }
+  return text;
 }
 
 async function transcribeSamples(samples48k, rate) {
@@ -866,6 +931,7 @@ let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liv
 let livePcm = [], livePreRoll = [], livePreRollSamples = 0, liveRecording = false;
 let liveTimer = null, liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005, liveLoudMs = 0, liveStartCandMs = 0;
 let liveInterimBusy = false, liveInterimTimer = 0, liveInterimPromise = null, liveGen = 0, liveBubbleEl = null;
+let pendingSamples = null, pendingRate = 0;
 let interruptCand = false, interruptLoudMs = 0, interruptQuietMs = 0;
 const FILLER_ONLY = new Set(['uh', 'uhm', 'umm', 'hmm', 'hm', 'ah', 'eh', 'er', 'err', 'mhm', 'mm', 'uh-huh', 'yeah', 'yep', 'yup']);
 
@@ -906,9 +972,16 @@ function looksLikeEcho(interim, botText) {
   const union = new Set([...sa, ...sb]).size;
   return union > 0 && inter / union >= 0.6;
 }
-function interruptGate({ loudMs = 0, interimText = '' } = {}) {
+function interruptGate({ loudMs = 0, interimText = '' , audioPlaying = true } = {}) {
   if (looksLikeEcho(interimText)) return { interrupt: false, reason: 'echo' };
   if (loudMs < 350) return { interrupt: false, reason: 'too-brief' };
+  // While the bot is only thinking (no audio playing yet), normal continued
+  // speech must not cancel generation; only a long loud burst can.
+  if (!audioPlaying) {
+    return (!String(interimText || '').trim() && loudMs >= 1500)
+      ? { interrupt: true, reason: 'loud-while-thinking' }
+      : { interrupt: false, reason: 'thinking-not-playing' };
+  }
   if (lexicalWordCount(interimText) >= 2) return { interrupt: true, reason: 'min-words' };
   if (!String(interimText || '').trim() && loudMs >= 900) return { interrupt: true, reason: 'loud-no-interim' };
   if (loudMs >= 1200 && String(interimText || '').trim() && !isFillerOnlyText(interimText)) return { interrupt: true, reason: 'loud-sustained' };
@@ -959,7 +1032,7 @@ async function processSamples(samples, rate, bubbleEl = null) {
   setLiveStatus('Transcribing your speech...');
   try {
     const heardRaw = await transcribeSamples(samples, rate);
-    log('STT heard: ' + heardRaw);
+    log('STT heard (' + (scicom ? 'Scicom ' + scicom.kind : 'Whisper') + ', ' + (samples.length / Math.max(1, rate)).toFixed(1) + 's audio): ' + heardRaw);
     const words = heardRaw.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter(Boolean);
     const lexical = words.filter((w) => !FILLER_ONLY.has(w));
     if (!heardRaw) { if (bubbleEl) bubbleEl.remove(); log('Live: empty transcription, listening again.'); return; }
@@ -972,12 +1045,19 @@ async function processSamples(samples, rate, bubbleEl = null) {
     history.push({ role: 'user', content: cleanUser });
     const reply = await askAndSpeak(cleanUser, botEl);
     if (reply) log('Live: reply played. Listening again...');
+    else log('Live: no LLM reply for that turn (generation interrupted or failed — see log above).');
   } catch (e) {
     log('Live error: ' + e.message);
   } finally {
     liveBusy = false;
     if (bubbleEl && liveBubbleEl === bubbleEl) liveBubbleEl = null;
-    if (liveActive) setLiveStatus('Listening... speak now');
+    if (pendingSamples && liveActive) {
+      const ps = pendingSamples, pr = pendingRate;
+      pendingSamples = null; pendingRate = 0;
+      processSamples(ps, pr).catch((e) => log('Live pending error: ' + e.message));
+    } else if (liveActive) {
+      setLiveStatus('Listening... speak now');
+    }
   }
 }
 
@@ -992,6 +1072,7 @@ function finishSegment() {
   livePcm = [];
   const el = liveBubbleEl;
   liveBubbleEl = null;
+  log('Live: segment captured ' + (merged.length / Math.max(1, liveCtx.sampleRate)).toFixed(1) + 's (loud ' + Math.round(liveLoudMs) + ' ms), sending to ASR…');
   if (merged.length) processSamples(merged, liveCtx.sampleRate, el).catch((e) => log('Live encode error: ' + e.message));
 }
 
@@ -1037,8 +1118,16 @@ function liveTick() {
       liveInterimTimer = now;
       liveInterimTranscribe(liveGen);
     }
-    if (now - liveLastLoud > 750 && now - liveStartedAt > 400) {
-      if (liveLoudMs < 150) { livePcm = []; liveRecording = false; return; }
+    // Short utterances end sooner (650 ms) so brief words get a reply
+    // quickly instead of feeling ignored; longer speech keeps 750 ms.
+    const endSilence = liveLoudMs < 800 ? 650 : 750;
+    if (now - liveLastLoud > endSilence && now - liveStartedAt > 350) {
+      const segMs = liveCtx ? (livePcm.reduce((a, c) => a + c.length, 0) / liveCtx.sampleRate) * 1000 : 9999;
+      if (liveLoudMs < 100 && segMs < 600) {
+        log('Live: very short sound ignored (loud ' + Math.round(liveLoudMs) + ' ms).');
+        if (liveBubbleEl) { liveBubbleEl.remove(); liveBubbleEl = null; }
+        livePcm = []; liveRecording = false; return;
+      }
       finishSegment();
     }
     return;
@@ -1062,15 +1151,27 @@ function liveTick() {
         liveInterimTimer = now;
         liveInterimTranscribe(liveGen, true);
       }
-      const gate = interruptGate({ loudMs: interruptLoudMs, interimText: liveInterimText });
+      const gate = interruptGate({ loudMs: interruptLoudMs, interimText: liveInterimText, audioPlaying: speaking });
       if (gate.interrupt) confirmInterrupt(now, gate.reason);
     } else if (interruptCand) {
       interruptQuietMs += 50;
-      const lateGate = interruptGate({ loudMs: interruptLoudMs, interimText: liveInterimText });
+      const lateGate = interruptGate({ loudMs: interruptLoudMs, interimText: liveInterimText, audioPlaying: speaking });
       if (lateGate.interrupt) {
         confirmInterrupt(now, lateGate.reason);
       } else if (interruptQuietMs >= 700) {
-        log('Live: brief sound while the bot was busy ignored (' + lateGate.reason + ').');
+        // Speech heard while the bot was thinking (not playing) is queued
+        // as the next turn instead of being dropped or cancelling the reply.
+        if (lexicalWordCount(liveInterimText) >= 2 && !looksLikeEcho(liveInterimText) && livePcm.length && liveCtx) {
+          const tot = livePcm.reduce((a, c) => a + c.length, 0);
+          const merged = new Float32Array(tot);
+          let off = 0;
+          for (const c of livePcm) { merged.set(c, off); off += c.length; }
+          pendingSamples = merged;
+          pendingRate = liveCtx.sampleRate;
+          log('Live: queued speech heard while thinking as next turn.');
+        } else {
+          log('Live: brief sound while the bot was busy ignored (' + lateGate.reason + ').');
+        }
         interruptCand = false;
         interruptLoudMs = 0;
         liveInterimText = '';
@@ -1081,7 +1182,7 @@ function liveTick() {
   }
   if (rms > startThreshold) {
     liveStartCandMs += 50;
-    if (liveStartCandMs >= 200) {
+    if (liveStartCandMs >= 150) {
       livePcm = livePreRoll.slice();
       liveRecording = true;
       liveGen++;
@@ -1092,6 +1193,7 @@ function liveTick() {
       liveLastLoud = now;
       liveLoudMs = liveStartCandMs;
       liveStartCandMs = 0;
+      log('Live: hearing you…');
       setLiveStatus('Hearing you... keep talking, pause when done');
     }
   } else {
@@ -1156,6 +1258,7 @@ function stopLive() {
   liveActive = false;
   liveGen++;
   liveBubbleEl = null;
+  pendingSamples = null; pendingRate = 0;
   generationId++;
   try { llmEngine?.interruptGenerate?.(); } catch (e) {}
   stopPlayback();
@@ -1180,7 +1283,7 @@ $('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else 
 window.__webgpuTest = {
   transcribeSamples,
   makeThinkStripper,
-  interruptGateForTest: (loudMs, interimText, botText) => { const s = currentBotText; currentBotText = botText || ''; const g = interruptGate({ loudMs, interimText }); currentBotText = s; return g; },
+  interruptGateForTest: (loudMs, interimText, botText, audioPlaying = true) => { const s = currentBotText; currentBotText = botText || ''; const g = interruptGate({ loudMs, interimText, audioPlaying }); currentBotText = s; return g; },
   ask: (text) => askAndSpeak(text, bubble('bot', '')),
   getState: () => ({ modelsReady, speaking, liveActive, llm: llmEngine ? 'loaded' : null, asr: scicom ? 'scicom-' + scicom.kind : asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
 };
