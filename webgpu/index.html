@@ -57,14 +57,14 @@
   @keyframes kuihPoint { 0%,100%{transform:rotate(0) translateX(0);} 30%{transform:rotate(-9deg) translateX(-6px);} 60%{transform:rotate(10deg) translateX(8px);} }
   .avatar-hop.do-tilt { animation:kuihTilt 1.1s ease-in-out; }
   @keyframes kuihTilt { 0%,100%{transform:scale(1) rotate(0);} 35%{transform:scale(1.09) rotate(-8deg);} 70%{transform:scale(.97) rotate(7deg);} }
-  .modal-backdrop { position:fixed; inset:0; background:rgba(22,48,61,.55); z-index:60; display:flex; align-items:flex-start; justify-content:center; overflow-y:auto; padding:1rem; }
+  .modal-backdrop { position:fixed; inset:0; background:rgba(22,48,61,.55); z-index:90; display:flex; align-items:flex-start; justify-content:center; overflow-y:auto; padding:1rem; }
   .modal-box { width:min(760px,100%); }
   .modal-box .card { border:4px solid #16303d; box-shadow:8px 9px 0 #16303d; background:#fffdfb; }
   .modal-box .stage, .modal-box label { font-family:'Architects Daughter',cursive; letter-spacing:.01em; color:#16303d; }
   .modal-box button { border:3px solid #16303d; font-family:'Patrick Hand',cursive; letter-spacing:.01em; box-shadow:3px 3px 0 #16303d; }
   .modal-box button.plain { color:#16303d; }
   .live-top { display:flex; justify-content:space-between; align-items:center; }
-  #kuihAvatar { position:fixed; top:50%; left:50%; translate:-50% -50%; margin:0; z-index:40; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
+  #kuihAvatar { position:fixed; top:50%; left:50%; translate:-50% -50%; margin:0; z-index:80; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
   #kuihAvatar:active { cursor:grabbing; }
   #kuihAvatar .orb {
     position:absolute; left:50%; top:50%; width:299px; height:299px; transform:translate(-50%,-50%);
@@ -122,11 +122,6 @@
   .wave-line { transform-box:fill-box; transform-origin:center; }
   .state-talking .wave-line { animation:waveLine .3s ease-in-out infinite alternate; }
   @keyframes waveLine { from{transform:scaleY(.45);} to{transform:scaleY(1.55);} }
-  /* Live conversation: softly blur everything except chat bubbles + avatar */
-  .live-blur { position:fixed; inset:0; z-index:30; pointer-events:none; opacity:0; transition:opacity .35s; backdrop-filter:blur(2.5px); -webkit-backdrop-filter:blur(2.5px); }
-  body.live-on .live-blur { opacity:1; }
-  body.live-on #liveLog .live-user, body.live-on #liveLog .live-bot,
-  body.live-on #liveBtn { position:relative; z-index:35; }
   /* Soft, obvious level ring around the avatar (mic + playback mirrored) */
   #kuihAvatar .level-glow {
     position:absolute; left:50%; top:50%; width:348px; height:348px;
@@ -180,23 +175,45 @@
   .hear-cue { display:none; }
   #kuihAvatar.state-listening .hear-cue { display:inline; animation:hearCue .55s ease-in-out infinite alternate; transform-box:fill-box; transform-origin:center; }
   @keyframes hearCue { from{transform:rotate(-6deg) scale(.95);} to{transform:rotate(4deg) scale(1.06);} }
-  /* Minimal screen: avatar + top-right controls + bottom Start/Stop and chat */
-  .top-controls { position:fixed; top:1rem; right:1rem; z-index:45; display:flex; gap:.5rem; }
-  .top-controls button { border-radius:999px; min-width:2.8rem; }
-  .bottom-dock { position:fixed; left:50%; bottom:1.2rem; transform:translateX(-50%); width:min(660px, calc(100vw - 2rem)); z-index:44; display:flex; flex-direction:column; align-items:center; gap:.55rem; }
-  .bottom-dock #liveLog { width:100%; max-height:210px; overflow-y:auto; }
-  .bottom-dock #liveBtn { min-width:250px; font-size:1.15rem; }
+  /* Centered logo header, avatar on top, conversation beside Log on desktop */
+  .header-row { position:relative; display:flex; align-items:center; justify-content:center; margin:0 0 1rem; min-height:62px; }
+  .top-controls { position:absolute; right:0; top:0; display:flex; gap:.5rem; }
+  .top-controls button { border-radius:999px; min-width:2.8rem; margin:0; }
+  .bottom-area { max-width:1120px; margin:72vh auto 2rem; display:flex; flex-direction:column; gap:1rem; align-items:stretch; }
+  .bottom-dock { width:100%; display:flex; flex-direction:column; align-items:center; gap:.55rem; }
+  .bottom-dock #liveLog { width:100%; max-height:240px; overflow-y:auto; }
+  .bottom-dock #liveBtn { min-width:250px; font-size:1.15rem; margin:0; }
   .bottom-dock #loadingBlock { width:100%; }
   .bottom-dock #loadText, .bottom-dock #loadStatus, #liveStatus, #liveLevelBar { display:none !important; }
-  .bottom-dock #typeToggle { font-size:.95rem; padding:.35rem .8rem; }
+  .bottom-dock #typeToggle { font-size:.95rem; padding:.35rem .8rem; margin:0; }
   .bottom-dock #typeBox { width:100%; }
-  #logCard { max-width:660px; margin:108vh auto 2rem; }
+  #logCard { width:100%; margin:0; }
+  @media (min-width:900px) {
+    .bottom-area { flex-direction:row; align-items:flex-start; }
+    .bottom-dock { flex:1.4; }
+    #logCard { flex:1; }
+  }
 </style>
 </head>
 <body>
-<div class="top-controls">
-  <button id="infoBtn" class="plain info-btn" type="button" aria-label="About this test" title="About this test">ⓘ</button>
-  <button id="settingsBtn" class="plain" type="button" aria-label="Settings" title="Settings">⚙</button>
+<div class="header-row">
+  <div class="logo-3d">
+    <svg viewBox="0 0 48 52" role="img" aria-label="3D kuih lapis logo">
+      <path d="M8 14 L40 14 L40 42 L8 42 Z" fill="#16303d" transform="translate(3,3)"/>
+      <path d="M8 14 L14 9 L46 9 L40 14 Z" fill="#FFB3C1" stroke="#16303d" stroke-width="2"/>
+      <path d="M40 14 L46 9 L46 37 L40 42 Z" fill="#3E7C4F" stroke="#16303d" stroke-width="2"/>
+      <rect x="8" y="14" width="32" height="6" fill="#F28BA8" stroke="#16303d" stroke-width="1.6"/>
+      <rect x="8" y="20" width="32" height="6" fill="#F6C445" stroke="#16303d" stroke-width="1.6"/>
+      <rect x="8" y="26" width="32" height="6" fill="#8FD0A0" stroke="#16303d" stroke-width="1.6"/>
+      <rect x="8" y="32" width="32" height="6" fill="#5FAE72" stroke="#16303d" stroke-width="1.6"/>
+      <rect x="8" y="38" width="32" height="4" fill="#F28BA8" stroke="#16303d" stroke-width="1.6"/>
+    </svg>
+    <h1>Kuih voice bot</h1>
+  </div>
+  <div class="top-controls">
+    <button id="infoBtn" class="plain info-btn" type="button" aria-label="About this test" title="About this test">ⓘ</button>
+    <button id="settingsBtn" class="plain" type="button" aria-label="Settings" title="Settings">⚙</button>
+  </div>
 </div>
 
 <div id="settingsModal" class="hidden modal-backdrop">
@@ -314,8 +331,6 @@
   </div>
 </div>
 
-<div class="live-blur" aria-hidden="true"></div>
-
 <div id="kuihAvatar" class="state-idle avatar-hop" aria-hidden="true">
   <div class="level-glow"></div>
   <div class="level-arc"></div>
@@ -363,6 +378,7 @@
   </svg>
 </div>
 
+<div class="bottom-area">
 <div class="bottom-dock">
   <div id="loadingBlock" class="hidden" style="width:100%">
     <div id="loadRow"><span class="spinner" aria-hidden="true"></span><span id="loadText">Loading…</span></div>
@@ -387,10 +403,11 @@
   -->
 </div>
 
-<details class="card" id="logCard">
+<details class="card" id="logCard" open>
   <summary>Log</summary>
   <div id="log">Ready. Load models to begin.</div>
 </details>
+</div>
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
