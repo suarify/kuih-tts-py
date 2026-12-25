@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kuih Pipecat WebGPU — pure in-browser voice bot</title>
+<title>Kuih Pipecat WebGPU: pure in-browser voice bot</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Architects+Daughter&family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
@@ -64,11 +64,23 @@
   .modal-box button { border:3px solid #16303d; font-family:'Patrick Hand',cursive; letter-spacing:.01em; box-shadow:3px 3px 0 #16303d; }
   .modal-box button.plain { color:#16303d; }
   .live-top { display:flex; justify-content:space-between; align-items:center; }
-  #kuihAvatar { position:fixed; top:50%; left:50%; translate:-50% -50%; margin:0; z-index:40; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; filter:drop-shadow(4px 6px 0 rgba(22,48,61,.45)) drop-shadow(0 8px 14px rgba(22,48,61,.28)); }
+  #kuihAvatar { position:fixed; top:50%; left:50%; translate:-50% -50%; margin:0; z-index:40; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
   #kuihAvatar:active { cursor:grabbing; }
+  #kuihAvatar .orb {
+    position:absolute; left:50%; top:50%; width:299px; height:299px; transform:translate(-50%,-50%);
+    border-radius:50%; border:3.5px solid #16303d; pointer-events:none;
+    background:
+      radial-gradient(circle at 30% 24%, rgba(255,255,255,.95) 0%, rgba(255,255,255,0) 38%),
+      radial-gradient(circle at 70% 78%, rgba(95,174,114,.48) 0%, rgba(95,174,114,0) 52%),
+      radial-gradient(circle at 26% 74%, rgba(242,139,168,.42) 0%, rgba(242,139,168,0) 54%),
+      radial-gradient(circle at 50% 45%, #fff9ef 0%, #fde2e6 40%, #d5edd9 74%, #9ed4b2 100%);
+    box-shadow: inset -17px -20px 34px rgba(22,48,61,.18), inset 13px 15px 28px rgba(255,255,255,.92), 9px 13px 0 #16303d, 0 22px 38px rgba(22,48,61,.22);
+  }
+  .state-talking .orb { animation:orbPulse .55s ease-in-out infinite alternate; }
+  @keyframes orbPulse { from{transform:translate(-50%,-50%) scale(1);} to{transform:translate(-50%,-50%) scale(1.05);} }
   #kuihAvatar.smile-tap .mouth-smile { display:inline; }
   #kuihAvatar.smile-tap .mouth-flat, #kuihAvatar.smile-tap .mouth-open { display:none; }
-  #kuihAvatar svg { width:150px; max-width:50vw; height:auto; }
+  #kuihAvatar svg { position:relative; z-index:1; width:249px; max-width:80vw; height:auto; }
   #kuihShape:not(.lapis) { filter:drop-shadow(4px 5px 0 #16303d); }
   .lapis-body { transform-box:fill-box; transform-origin:50% 92%; }
   .eye,.mouth,.layer,.arm-l,.arm-r { transform-box:fill-box; transform-origin:center; }
@@ -85,6 +97,51 @@
   .state-idle .mouth-smile,.state-idle .mouth-open { display:none; }
   .state-listening .mouth-flat,.state-listening .mouth-open { display:none; }
   .state-talking .mouth-flat,.state-talking .mouth-smile { display:none; }
+  /* Clean high-contrast face plate for the non-lapis kuih shapes */
+  .face-plate,.cheek-alt { display:none; }
+  #kuihAvatar.alt-kuih .face-plate { display:inline; }
+  #kuihAvatar.alt-kuih .cheek { display:none; }
+  #kuihAvatar.alt-kuih .cheek-alt { display:inline; }
+  #kuihAvatar.alt-kuih .eye ellipse { stroke-width:3; }
+  #kuihAvatar.alt-kuih .eye circle { r:5; }
+  #kuihAvatar.alt-kuih .mouth-open { stroke:#16303d; stroke-width:2.6; }
+  #kuihAvatar.alt-kuih .mouth-flat,#kuihAvatar.alt-kuih .mouth-smile { stroke-width:3.6; }
+  /* Hand-drawn line-wave shown while the kuih is talking */
+  .talk-wave { opacity:0; }
+  .state-talking .talk-wave { opacity:1; }
+  .wave-arc { transform-box:fill-box; transform-origin:center; }
+  .state-talking .wave-arc-l { animation:waveL .42s ease-in-out infinite alternate; }
+  .state-talking .wave-arc-r { animation:waveR .42s ease-in-out infinite alternate; }
+  .state-talking .wave-arc.w2 { animation-delay:.14s; }
+  @keyframes waveL { from{transform:translateX(3px) scaleX(.75);opacity:.45;} to{transform:translateX(-2px) scaleX(1.12);opacity:1;} }
+  @keyframes waveR { from{transform:translateX(-3px) scaleX(.75);opacity:.45;} to{transform:translateX(2px) scaleX(1.12);opacity:1;} }
+  .wave-line { transform-box:fill-box; transform-origin:center; }
+  .state-talking .wave-line { animation:waveLine .3s ease-in-out infinite alternate; }
+  @keyframes waveLine { from{transform:scaleY(.45);} to{transform:scaleY(1.55);} }
+  /* Live conversation: softly blur everything except chat bubbles + avatar */
+  .live-blur { position:fixed; inset:0; z-index:30; pointer-events:none; opacity:0; transition:opacity .35s; backdrop-filter:blur(2.5px); -webkit-backdrop-filter:blur(2.5px); }
+  body.live-on .live-blur { opacity:1; }
+  body.live-on #liveLog .live-user, body.live-on #liveLog .live-bot { position:relative; z-index:35; }
+  /* Mic-reactive listening ring and hearing cues */
+  #kuihAvatar .voice-ring {
+    position:absolute; left:50%; top:50%; width:299px; height:299px;
+    transform:translate(-50%,-50%) scale(calc(1.02 + var(--mic, 0) * .14));
+    border-radius:50%; border:4px solid #16303d; pointer-events:none; opacity:0;
+    box-shadow: 0 0 0 calc(var(--mic, 0) * 16px) rgba(242,139,168,.32), inset 0 0 0 calc(var(--mic, 0) * 8px) rgba(111,191,115,.28);
+    transition:opacity .2s;
+  }
+  #kuihAvatar.state-listening .voice-ring { opacity:calc(.22 + var(--mic, 0) * .78); }
+  #kuihAvatar.state-listening .orb { animation:orbHear .7s ease-in-out infinite alternate; }
+  @keyframes orbHear { from{transform:translate(-50%,-50%) scale(1);} to{transform:translate(-50%,-50%) scale(1.03);} }
+  #kuihAvatar.state-listening .talk-wave { opacity:calc(.2 + var(--mic, 0) * .8); }
+  #kuihAvatar.state-listening .wave-line { display:none; }
+  #kuihAvatar.state-listening .wave-arc-l { animation:hearL .5s ease-in-out infinite alternate; }
+  #kuihAvatar.state-listening .wave-arc-r { animation:hearR .5s ease-in-out infinite alternate; }
+  @keyframes hearL { from{transform:translateX(-2px) scaleX(.85);} to{transform:translateX(4px) scaleX(1.2);} }
+  @keyframes hearR { from{transform:translateX(2px) scaleX(.85);} to{transform:translateX(-4px) scaleX(1.2);} }
+  .hear-cue { display:none; }
+  #kuihAvatar.state-listening .hear-cue { display:inline; animation:hearCue .55s ease-in-out infinite alternate; transform-box:fill-box; transform-origin:center; }
+  @keyframes hearCue { from{transform:rotate(-6deg) scale(.95);} to{transform:rotate(4deg) scale(1.06);} }
 </style>
 </head>
 <body>
@@ -104,30 +161,30 @@
   </div>
   <button id="infoBtn" class="plain info-btn" type="button" aria-label="About this test" title="About this test">ⓘ</button>
 </div>
-<p class="hint" style="margin-top:.2rem">Pure in-browser version: WebGPU LLM + Scicom ASR + Kuih TTS. No server, no uploads — models download once into this browser and run locally.</p>
+<p class="hint" style="margin-top:.2rem">Pure in-browser version: WebGPU LLM + Scicom ASR + Kuih TTS. No server, no uploads, models download once into this browser and run locally.</p>
 <p><span class="badge badge-webgpu">⚡ WebGPU</span><span class="badge badge-kuih">Kuih TTS voice</span><span class="badge badge-webgpu" id="gpuBadge">checking GPU…</span></p>
 
 <div id="settingsModal" class="hidden modal-backdrop">
   <div class="modal-box">
     <div class="card" style="margin:0">
       <button id="settingsClose" class="plain" type="button" style="float:right">×</button>
-      <span class="stage">SETTINGS — MODELS &amp; PROMPT (download once, then cached in your browser)</span>
+      <span class="stage">SETTINGS, MODELS &amp; PROMPT (download once, then cached in your browser)</span>
   <div class="row">
     <div>
       <label for="llmEngine">LLM engine</label>
       <select id="llmEngine">
-        <option value="lfm2kernel" selected>LFM2 custom kernels — 230M, fastest on weak GPUs (Pascal-safe)</option>
-        <option value="webllm">WebLLM — Qwen/Gemma selectable below (needs stronger GPU; for reliable smart replies use the self-hosted server tester at http://127.0.0.1:8001/)</option>
+        <option value="lfm2kernel" selected>LFM2 custom kernels, 230M, fastest on weak GPUs (Pascal-safe)</option>
+        <option value="webllm">WebLLM, Qwen/Gemma selectable below (needs stronger GPU; for reliable smart replies use the self-hosted server tester at http://127.0.0.1:8001/)</option>
       </select>
       <div class="hint" id="llmEngineHint">Hand-written WGSL kernels (webml-community/lfm2-webgpu-kernels) running LFM2.5-230M Q4_0 GGUF directly. Small model = weaker answers, but loads and replies fast even on old GPUs. Updates arrive via the thinking toggle below.</div>
     </div>
     <div id="llmModelWrap">
       <label for="llmModel">LLM (WebLLM / WebGPU)</label>
       <select id="llmModel">
-        <option value="gemma4">Gemma 4 E2B it — smarter, ~3.4 GB VRAM, may need shader-f16 GPU</option>
-        <option value="qwen3" selected>Qwen3 1.7B — multilingual, ~2.0 GB VRAM (default)</option>
-        <option value="gemma3">Gemma 3 1B it — lighter, ~0.7 GB VRAM</option>
-        <option value="qwen05">Qwen2.5 0.5B — fastest, weakest</option>
+        <option value="gemma4">Gemma 4 E2B it, smarter, ~3.4 GB VRAM, may need shader-f16 GPU</option>
+        <option value="qwen3" selected>Qwen3 1.7B, multilingual, ~2.0 GB VRAM (default)</option>
+        <option value="gemma3">Gemma 3 1B it, lighter, ~0.7 GB VRAM</option>
+        <option value="qwen05">Qwen2.5 0.5B, fastest, weakest</option>
       </select>
       <div class="hint">q4f16/f32 variant is picked automatically from your GPU's shader-f16 support.</div>
     </div>
@@ -153,7 +210,7 @@
       </select>
       <div id="avatarPreview" style="margin-top:.4rem;display:flex;align-items:center;gap:.6rem">
         <span id="avatarPreviewArt" style="width:76px;height:76px;display:inline-flex;align-items:center;justify-content:center"></span>
-        <span class="hint" style="margin:0">Live preview. Changing the avatar alone needs no model reload — just press Save.</span>
+        <span class="hint" style="margin:0">Live preview. Changing the avatar alone needs no model reload, just press Save.</span>
       </div>
     </div>
   </div>
@@ -180,22 +237,22 @@
     <div>
       <label for="asrModel">ASR</label>
       <select id="asrModel">
-        <option value="scicom-transducer" selected>Scicom Transducer — best Malay/code-switch, ~50 MB</option>
-        <option value="scicom-ctc">Scicom CTC — alternate Malaysian engine, ~42 MB</option>
-        <option value="onnx-community/whisper-small">Whisper-small — multilingual fallback, ~1 GB</option>
-        <option value="onnx-community/whisper-base">Whisper-base — faster, weaker Malay</option>
+        <option value="scicom-transducer" selected>Scicom Transducer, best Malay/code-switch, ~50 MB</option>
+        <option value="scicom-ctc">Scicom CTC, alternate Malaysian engine, ~42 MB</option>
+        <option value="onnx-community/whisper-small">Whisper-small, multilingual fallback, ~1 GB</option>
+        <option value="onnx-community/whisper-base">Whisper-base, faster, weaker Malay</option>
       </select>
     </div>
     <div>
       <label>Thinking mode</label>
-      <label style="display:inline;font-weight:400"><input type="checkbox" id="thinkingToggle"> Enable thinking (off by default — reasoning text is always stripped from speech)</label>
+      <label style="display:inline;font-weight:400"><input type="checkbox" id="thinkingToggle"> Enable thinking (off by default, reasoning text is always stripped from speech)</label>
     </div>
   </div>
   <button id="loadBtn" type="button">Load models</button>
   <button id="saveSettingsBtn" type="button">Save model</button>
   <span class="hint">Save model closes the conversation, reloads with these settings, and starts again. Loading progress shows at the top of the conversation box. Models are cached in your browser after the first download.</span>
   <label for="systemPrompt">System prompt</label>
-  <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian voice assistant speaking to someone out loud. ALWAYS reply in all three languages in every answer: a short natural English sentence, Bahasa Melayu words and a Malay phrase, and a short Mandarin phrase (好啊, 可以, 没问题, 谢谢). Sprinkle Malaysian particles like lah, leh, lor, mah, bah or ah naturally. Keep to one or two short spoken sentences. NEVER use Markdown: no **bold**, *italic*, headings, bullet points, numbered lists, code blocks, tables, or links — write plain spoken sentences only. Examples: Q: How is the weather today? A: It is a bit hot today, hari ini panas sikit lah, but okay saja — 好啊, jangan lupa minum air banyak ya! Q: Apa khabar awak hari ini? A: I am doing well, baik saja lor, thanks for asking — 好啊, jom sembang pasal rancangan hari ini? Be kind and encouraging, never argue, and if you do not know something, say so kindly and ask a simpler question.</textarea>
+  <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian voice assistant speaking to someone out loud. ALWAYS reply in all three languages in every answer: a short natural English sentence, Bahasa Melayu words and a Malay phrase, and a short Mandarin phrase (好啊, 可以, 没问题, 谢谢). Sprinkle Malaysian particles like lah, leh, lor, mah, bah or ah naturally. Keep to one or two short spoken sentences. NEVER use Markdown: no **bold**, *italic*, headings, bullet points, numbered lists, code blocks, tables, or links, write plain spoken sentences only. Examples: Q: How is the weather today? A: It is a bit hot today, hari ini panas sikit lah, but okay saja, 好啊, jangan lupa minum air banyak ya! Q: Apa khabar awak hari ini? A: I am doing well, baik saja lor, thanks for asking, 好啊, jom sembang pasal rancangan hari ini? Be kind and encouraging, never argue, and if you do not know something, say so kindly and ask a simpler question.</textarea>
       </div>
     </div>
   </div>
@@ -205,21 +262,25 @@
     <div class="card" style="margin:0">
       <button id="infoClose" class="plain" type="button" style="float:right">×</button>
       <span class="stage">WHAT THIS EXPERIMENT PROVES</span>
-      <p class="hint" style="font-size:1rem"><strong>The hypothesis:</strong> a 1MB Kuih TTS voice can hold a natural, real-time conversation in Malay (mixing English and Mandarin, no Markdown) when the LLM, speech recognition and TTS all run locally in the browser on WebGPU — no server, no API key, no uploads. This is a capability test for Kuih answering in Malay, including on weak or older GPUs using hand-written LFM2 WebGPU kernels.</p>
+      <p class="hint" style="font-size:1rem"><strong>The hypothesis:</strong> a 1MB Kuih TTS voice can hold a natural, real-time conversation in Malay (mixing English and Mandarin, no Markdown) when the LLM, speech recognition and TTS all run locally in the browser on WebGPU, no server, no API key, no uploads. This is a capability test for Kuih answering in Malay, including on weak or older GPUs using hand-written LFM2 WebGPU kernels.</p>
       <span class="stage">MODELS &amp; DEVICE IN USE</span>
       <div id="infoModels" class="hint" style="font-size:1rem;white-space:pre-line"></div>
       <div id="infoDevice" class="hint" style="font-size:1rem;white-space:pre-line"></div>
       <span class="stage">SOURCE &amp; SELF-HOST</span>
       <p class="hint" style="font-size:1rem">
-        <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">github.com/suarify/kuih-tts</a> — this in-browser WebGPU tool (<code>webgpu/</code>), the main Kuih demo, and the npm package <code>@suarify/kuih-tts</code>. Clone and serve locally with <code>python -m http.server 8020</code>, then open <code>/webgpu/</code> on localhost (HTTPS or localhost is required for WebGPU and mic).<br>
-        <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">github.com/suarify/kuih-tts-py</a> — self-hosted Pipecat voice-bot server tester with Docker Compose (Qwen2.5-1.5B + Scicom ASR + Kuih TTS) for higher-quality replies.
+        <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">github.com/suarify/kuih-tts</a>, this in-browser WebGPU tool (<code>webgpu/</code>), the main Kuih demo, and the npm package <code>@suarify/kuih-tts</code>. Clone and serve locally with <code>python -m http.server 8020</code>, then open <code>/webgpu/</code> on localhost (HTTPS or localhost is required for WebGPU and mic).<br>
+        <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">github.com/suarify/kuih-tts-py</a>, self-hosted Pipecat voice-bot server tester with Docker Compose (Qwen2.5-1.5B + Scicom ASR + Kuih TTS) for higher-quality replies.
       </p>
       <p class="hint">Models download once into your browser cache, then run offline. Use headphones so the bot does not hear its own voice as your next turn.</p>
     </div>
   </div>
 </div>
 
+<div class="live-blur" aria-hidden="true"></div>
+
 <div id="kuihAvatar" class="state-idle avatar-hop" aria-hidden="true">
+  <div class="voice-ring"></div>
+  <div class="orb"></div>
   <svg viewBox="0 0 200 150" role="img" aria-label="Animated kuih mascot">
     <circle cx="100" cy="26" r="10" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
     <circle cx="100" cy="24" r="2.5" fill="#16303d"/>
@@ -235,13 +296,27 @@
       <path class="layer l4" d="M30,46 Q65,38 100,46 T170,46 L170,68 Q100,76 30,68 Z" fill="#5FAE72" stroke="#16303d" stroke-width="2.5"/>
       <path d="M155,48 L170,46 L170,124 L155,126 Z" fill="#16303d" opacity=".22"/>
       </g>
-      <g class="eye"><ellipse cx="75" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle cx="75" cy="78" r="4" fill="#16303d"/></g>
-      <g class="eye"><ellipse cx="125" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle cx="125" cy="78" r="4" fill="#16303d"/></g>
-      <circle cx="56" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
-      <circle cx="144" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
-      <path class="mouth mouth-flat" d="M90,99 L110,99" fill="none" stroke="#16303d" stroke-width="2.5" stroke-linecap="round"/>
-      <path class="mouth mouth-smile" d="M87,93 Q100,106 113,93" fill="none" stroke="#16303d" stroke-width="2.5" stroke-linecap="round"/>
-      <ellipse class="mouth mouth-open" cx="100" cy="96" rx="11" ry="6" fill="#7A2E22"/>
+      <rect class="face-plate" x="56" y="56" width="88" height="58" rx="24" fill="#fffdfb" stroke="#16303d" stroke-width="3.2"/>
+      <g class="eye"><ellipse cx="75" cy="75" rx="10.5" ry="12.5" fill="#fff" stroke="#16303d" stroke-width="2"/><circle cx="75" cy="77" r="4.2" fill="#16303d"/><circle cx="72" cy="73" r="1.6" fill="#fff"/></g>
+      <g class="eye"><ellipse cx="125" cy="75" rx="10.5" ry="12.5" fill="#fff" stroke="#16303d" stroke-width="2"/><circle cx="125" cy="77" r="4.2" fill="#16303d"/><circle cx="122" cy="73" r="1.6" fill="#fff"/></g>
+      <circle class="cheek" cx="56" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
+      <circle class="cheek" cx="144" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
+      <circle class="cheek-alt" cx="67" cy="96" r="5" fill="#F28BA8" opacity=".85"/>
+      <circle class="cheek-alt" cx="133" cy="96" r="5" fill="#F28BA8" opacity=".85"/>
+      <path class="mouth mouth-flat" d="M88,99 L112,99" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
+      <path class="mouth mouth-smile" d="M85,93 Q100,109 115,93" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
+      <ellipse class="mouth mouth-open" cx="100" cy="97" rx="12.5" ry="7.5" fill="#7A2E22"/>
+      <g class="talk-wave" fill="none" stroke="#16303d" stroke-width="2.8" stroke-linecap="round">
+        <path class="wave-arc wave-arc-l w1" d="M46,83 Q37,97 46,111"/>
+        <path class="wave-arc wave-arc-l w2" d="M34,76 Q22,97 34,118"/>
+        <path class="wave-arc wave-arc-r w1" d="M154,83 Q163,97 154,111"/>
+        <path class="wave-arc wave-arc-r w2" d="M166,76 Q178,97 166,118"/>
+        <path class="wave-line" d="M76,110 Q81,104 86,110 T96,110 T106,110 T116,110 T124,110" stroke-width="2.4"/>
+      </g>
+      <g class="hear-cue" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round">
+        <path d="M150,66 Q162,74 158,88 Q155,96 148,94"/>
+        <path d="M167,63 Q178,78 169,93"/>
+      </g>
     </g>
   </svg>
 </div>
@@ -256,7 +331,7 @@
     <div class="bar"><div id="loadBar"></div></div>
     <div class="hint" id="loadStatus"></div>
   </div>
-  <p class="hint">Press Start and the models load automatically (progress above), then talk normally. The browser segments your speech, transcribes it, streams the reply from the WebGPU LLM, and speaks it with Kuih — sentence by sentence as it is generated. You can interrupt while it speaks (loud sustained speech stops playback). Use headphones.</p>
+  <p class="hint">Press Start and the models load automatically (progress above), then talk normally. The browser segments your speech, transcribes it, streams the reply from the WebGPU LLM, and speaks it with Kuih, sentence by sentence as it is generated. You can interrupt while it speaks (loud sustained speech stops playback). Use headphones.</p>
   <button id="liveBtn" type="button">Start live conversation</button>
   <div class="hint" id="liveStatus">Load the models first.</div>
   <div style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
@@ -388,7 +463,7 @@ function syncLlmEngineUi() {
   $('llmModelWrap').style.opacity = kernel ? '0.45' : '';
   $('llmEngineHint').textContent = kernel
     ? 'Hand-written WGSL kernels (webml-community/lfm2-webgpu-kernels) running LFM2.5-230M Q4_0 GGUF directly. Small model = weaker answers, but loads and replies fast even on old GPUs.'
-    : 'WebLLM runtimes below (q4f16/f32 picked from shader-f16 support; bigger models may lose the GPU device on small/shared GPUs — Qwen2.5-0.5B is the proven fallback).';
+    : 'WebLLM runtimes below (q4f16/f32 picked from shader-f16 support; bigger models may lose the GPU device on small/shared GPUs, Qwen2.5-0.5B is the proven fallback).';
 }
 $('llmEngine').addEventListener('change', syncLlmEngineUi);
 syncLlmEngineUi();
@@ -413,7 +488,7 @@ async function loadAllModels() {
     const catalog = MODELS[$('llmModel').value] || MODELS.gemma4;
     const adapter = await waitForAdapter();
     if (!adapter) {
-      throw new Error('No WebGPU adapter is currently available (requestAdapter returned null for high-performance and default). The GPU process is likely wedged from earlier shader compiles — fully restart Chrome, then try again. Qwen2.5 0.5B is the proven-loadable model on this GPU.');
+      throw new Error('No WebGPU adapter is currently available (requestAdapter returned null for high-performance and default). The GPU process is likely wedged from earlier shader compiles, fully restart Chrome, then try again. Qwen2.5 0.5B is the proven-loadable model on this GPU.');
     }
     const hasF16 = adapter.features.has('shader-f16');
     const isGpuLostError = (e) => /device was lost|device lost|out of memory|insufficient|adapter lost|context lost/i.test(String(e?.message || e));
@@ -453,7 +528,7 @@ async function loadAllModels() {
         log('LFM2 sanity probe OK: ' + String(probe).trim().slice(0, 80));
         usedKernelEngine = true;
       } catch (e) {
-        log('LFM2 kernel engine failed (' + e.message + ') — falling back to WebLLM models below.');
+        log('LFM2 kernel engine failed (' + e.message + '), falling back to WebLLM models below.');
         lfmModel = null;
         usedKernelEngine = false;
       }
@@ -481,7 +556,7 @@ async function loadAllModels() {
           llmEngine = null;
           log('LLM variant ' + modelId + ' attempt ' + attempt + ' failed (' + e.message + ')' + (attempt < 3 ? ', retrying…' : ''));
           if (isGpuLostError(e)) {
-            log('GPU device lost / out of memory on ' + modelId + ' — falling back to a lighter model (close other GPU-heavy tabs/apps if this repeats).');
+            log('GPU device lost / out of memory on ' + modelId + ', falling back to a lighter model (close other GPU-heavy tabs/apps if this repeats).');
             break;
           }
           if (attempt < 3 && /cache|quota/i.test(e.message)) {
@@ -564,7 +639,7 @@ async function loadAllModels() {
   } catch (e) {
     log('Model load failed: ' + e.message);
     setLoad(null, 'Load failed: ' + e.message);
-    setStatus('Model load failed — see log. Try Qwen2.5 0.5B (proven here), fully restart Chrome if the adapter is null, or use the server tester on port 8001.');
+    setStatus('Model load failed, see log. Try Qwen2.5 0.5B (proven here), fully restart Chrome if the adapter is null, or use the server tester on port 8001.');
     return false;
   } finally {
     btn.disabled = false;
@@ -596,7 +671,7 @@ $('saveSettingsBtn').addEventListener('click', async () => {
   closeSettings();
   // Avatar changes are previewed live and need no model reload.
   if (settingsSnapshot !== null && settingsSnapshot === snapshotModelSettings()) {
-    log('Settings saved (avatar only — models stay ready, no reload needed).');
+    log('Settings saved (avatar only, models stay ready, no reload needed).');
     return;
   }
   settingsSnapshot = snapshotModelSettings();
@@ -730,7 +805,7 @@ function splitSentences(buffer, flush) {
 }
 function takeClause(buffer) {
   if (String(buffer || '').trim().length < 24) return null;
-  const cut = Math.max(buffer.lastIndexOf(', '), buffer.lastIndexOf('，'), buffer.lastIndexOf(' — '));
+  const cut = Math.max(buffer.lastIndexOf(', '), buffer.lastIndexOf('，'));
   if (cut <= 12) return null;
   const piece = buffer.slice(0, cut + 1).trim();
   if (!piece) return null;
@@ -893,7 +968,7 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
   const myGen = ++generationId;
   const isKernel = !!lfmModel;
   // The LFM2 kernel runtime uses its own chat template (plain user/assistant
-  // turns, as in the source Space demo) — a system message can make the 230M
+  // turns, as in the source Space demo), a system message can make the 230M
   // model produce empty output. WebLLM keeps the Manglish system prompt.
   const messages = isKernel
     ? [...history.slice(-6), { role: 'user', content: userText }]
@@ -952,11 +1027,11 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
           new Promise((r) => setTimeout(() => r(TIMEOUT), timeoutMs)),
         ]);
         if (step === TIMEOUT) {
-          log('LLM: no tokens for ' + Math.round(timeoutMs / 1000) + 's — generation appears stuck; interrupting it.');
+          log('LLM: no tokens for ' + Math.round(timeoutMs / 1000) + 's, generation appears stuck; interrupting it.');
           try { llmEngine?.interruptGenerate(); } catch (e) {}
           try { currentLfmAbort?.abort(); } catch (e) {}
           try { await iterator.return?.(); } catch (e) {}
-          if (bubbleEl && !fullReply) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(LLM stuck — no tokens received, see log)';
+          if (bubbleEl && !fullReply) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(LLM stuck, no tokens received, see log)';
           break;
         }
         if (step.done) break;
@@ -977,7 +1052,7 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
       return fullReply;
     } catch (e) {
       log('LLM generation failed: ' + e.message);
-      if (bubbleEl && !fullReply) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(no reply — LLM failed, see log)';
+      if (bubbleEl && !fullReply) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(no reply, LLM failed, see log)';
       return fullReply;
     } finally {
       streamDone = true;
@@ -1026,7 +1101,7 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
   try { reply = (await producer) || fullReply; } catch (e) { log('LLM producer await failed: ' + e.message); }
   if (reply && !String(reply).trim()) {
     log('LLM: reply was whitespace-only (model produced no text).');
-    if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(empty reply from model — see log)';
+    if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(empty reply from model, see log)';
     reply = '';
   }
   log('LLM: reply done in ' + Math.round(performance.now() - t0) + ' ms (' + String(reply || '').length + ' chars).');
@@ -1039,7 +1114,7 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
       const ok = await rebuildLlmAfterStall();
       if (ok) return askAndSpeak(userText, bubbleEl, true);
     } else if (llmStuckCount >= 3) {
-      log('LLM: repeated stalls — WebGPU appears unstable in this browser. Restart Chrome or use the server tester at http://127.0.0.1:8001/.');
+      log('LLM: repeated stalls, WebGPU appears unstable in this browser. Restart Chrome or use the server tester at http://127.0.0.1:8001/.');
       llmStuckCount = 0;
     }
   }
@@ -1386,7 +1461,7 @@ function looksLikeEcho(interim, botText) {
   const union = new Set([...sa, ...sb]).size;
   return union > 0 && inter / union >= 0.6;
 }
-function interruptGate({ loudMs = 0, interimText = '' , audioPlaying = true } = {}) {
+function interruptGate({ loudMs = 0, interimText = '', audioPlaying = true } = {}) {
   if (looksLikeEcho(interimText)) return { interrupt: false, reason: 'echo' };
   if (loudMs < 350) return { interrupt: false, reason: 'too-brief' };
   // While the bot is only thinking (no audio playing yet), normal continued
@@ -1458,7 +1533,7 @@ async function processSamples(samples, rate, bubbleEl = null) {
     const cleanUser = lexical.join(' ') || heardRaw;
     const reply = await askAndSpeak(cleanUser, botEl);
     if (reply) log('Live: reply played. Listening again...');
-    else log('Live: no LLM reply for that turn (generation interrupted or failed — see log above).');
+    else log('Live: no LLM reply for that turn (generation interrupted or failed, see log above).');
   } catch (e) {
     log('Live error: ' + e.message);
   } finally {
@@ -1504,7 +1579,7 @@ function confirmInterrupt(now, reason = 'loud') {
   try { currentLfmAbort?.abort(); } catch (e) {}
   stopPlayback();
   speaking = false;
-  setLiveStatus('Interrupting — hearing you, keep talking');
+  setLiveStatus('Interrupting, hearing you, keep talking');
   log('Live: you interrupted the bot (' + reason + '). Listening to you...');
 }
 
@@ -1516,7 +1591,9 @@ function liveTick() {
   for (const v of data) sum += v * v;
   const rms = Math.sqrt(sum / data.length);
   const meter = $('liveLevel');
-  if (meter) meter.style.width = Math.min(100, rms * 400) + '%';
+  const mic = Math.min(1, rms * 400);
+  if (meter) meter.style.width = (mic * 100) + '%';
+  $('kuihAvatar').style.setProperty('--mic', mic.toFixed(3));
   const now = performance.now();
   const botSpeaking = speaking;
   if (!liveRecording && !liveBusy && !botSpeaking) {
@@ -1548,7 +1625,7 @@ function liveTick() {
   }
   if (botSpeaking || liveBusy) {
     if (!speaking) {
-      // Thinking phase (LLM busy, no audio yet): capture only — NO interim
+      // Thinking phase (LLM busy, no audio yet): capture only, NO interim
       // ASR here, it steals CPU from generation and delays first tokens.
       // Speech heard now is queued as the next turn; it never cancels
       // the pending reply.
@@ -1561,7 +1638,7 @@ function liveTick() {
           liveInterimText = '';
           livePcm = livePreRoll.slice();
           setLiveStatus('Hearing you... (queued for after the reply)');
-          log('Live: hearing you while bot is thinking — queued, will process after its reply.');
+          log('Live: hearing you while bot is thinking, queued, will process after its reply.');
         }
         interruptLoudMs += 50;
         interruptQuietMs = 0;
@@ -1654,7 +1731,7 @@ async function startLive() {
     log('Live: loading models first (directly from Start)…');
     try { await loadAllModels(); } catch (e) { /* loadAllModels logs its own errors */ }
     liveStarting = false;
-    if (!modelsReady) { setLiveStatus('Model load failed — see log above.'); return; }
+    if (!modelsReady) { setLiveStatus('Model load failed, see log above.'); return; }
   }
   unlockAudio();
   try {
@@ -1690,6 +1767,7 @@ async function startLive() {
   };
   liveProc = proc;
   liveActive = true;
+  document.body.classList.add('live-on');
   history = [];
   liveTimer = setInterval(liveTick, 50);
   $('liveBtn').textContent = 'Stop live conversation';
@@ -1700,6 +1778,8 @@ async function startLive() {
 
 function stopLive() {
   liveActive = false;
+  document.body.classList.remove('live-on');
+  $('kuihAvatar').style.removeProperty('--mic');
   liveGen++;
   liveBubbleEl = null;
   pendingSamples = null; pendingRate = 0;
@@ -1784,7 +1864,9 @@ const KUIH_ART = {
 const LAPIS_SHAPE = $('kuihShape').innerHTML;
 function renderAvatar(kind) {
   const shape = $('kuihShape');
-  if (kind === 'lapis' || !KUIH_ART[kind]) {
+  const alt = kind !== 'lapis' && !!KUIH_ART[kind];
+  $('kuihAvatar').classList.toggle('alt-kuih', alt);
+  if (!alt) {
     shape.setAttribute('class', 'lapis');
     shape.innerHTML = LAPIS_SHAPE;
   } else {
