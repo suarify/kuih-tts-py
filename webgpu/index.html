@@ -78,7 +78,7 @@
       <label for="llmEngine">LLM engine</label>
       <select id="llmEngine">
         <option value="lfm2kernel" selected>LFM2 custom kernels — 230M, fastest on weak GPUs (Pascal-safe)</option>
-        <option value="webllm">WebLLM — Qwen/Gemma selectable below (needs stronger GPU)</option>
+        <option value="webllm">WebLLM — Qwen/Gemma selectable below (needs stronger GPU; for reliable smart replies use the self-hosted server tester at http://127.0.0.1:8001/)</option>
       </select>
       <div class="hint" id="llmEngineHint">Hand-written WGSL kernels (webml-community/lfm2-webgpu-kernels) running LFM2.5-230M Q4_0 GGUF directly. Small model = weaker answers, but loads and replies fast even on old GPUs. Updates arrive via the thinking toggle below.</div>
     </div>
@@ -404,10 +404,11 @@ async function loadAllModels() {
     let warmupErr = null;
     if (!usedKernelEngine) {
     try {
-      await llmEngine.chat.completions.create({
-        messages: [{ role: 'user', content: 'Hi' }], max_tokens: 8, temperature: 0, enable_thinking: false,
+      const wChunks = await llmEngine.chat.completions.create({
+        messages: [{ role: 'user', content: 'Hi' }], max_tokens: 12, temperature: 0, enable_thinking: false, stream: true,
       });
-      log('LLM generation warmed up.');
+      for await (const c of wChunks) { /* full streaming shader compile */ }
+      log('LLM generation warmed up (streaming shaders compiled).');
     } catch (e) {
       warmupErr = e;
       log('LLM warmup generation failed: ' + e.message);
@@ -450,6 +451,7 @@ async function loadAllModels() {
 
     setLoad(1, 'All models ready. Press Start live conversation.');
     modelsReady = true;
+    llmStuckCount = 0;
     $('liveBtn').disabled = false;
     $('askBtn').disabled = false;
     setStatus('Models ready. Press Start, or type a message below.');
@@ -458,10 +460,12 @@ async function loadAllModels() {
     log('Model load failed: ' + e.message);
     setLoad(null, 'Load failed: ' + e.message);
     setStatus('Model load failed — see log. Try Qwen2.5 0.5B (proven here), fully restart Chrome if the adapter is null, or use the server tester on port 8001.');
+    return false;
   } finally {
     btn.disabled = false;
     $('loadRow').classList.add('hidden');
   }
+  return true;
 }
 $('loadBtn').addEventListener('click', loadAllModels);
 function closeSettings() { $('settingsModal').classList.add('hidden'); }
@@ -607,7 +611,27 @@ function makeThinkStripper() {
   };
 }
 
-async function askAndSpeak(userText, bubbleEl) {
+let llmStuckCount = 0;
+async function rebuildLlmAfterStall() {
+  // A stalled WebLLM generator usually means its GPU context is in a bad
+  // state; reload from browser cache (fast when cached) and retry once.
+  log('LLM: rebuilding engine after stall (cached weights reload fast)…');
+  try { llmEngine?.unload?.(); } catch (e) {}
+  llmEngine = null;
+  lfmModel = null;
+  const wasKernel = $('llmEngine').value === 'lfm2kernel';
+  $('llmEngine').value = 'webllm';
+  $('llmModel').value = 'qwen05';
+  syncLlmEngineUi();
+  const ok = await loadAllModels();
+  if (ok) {
+    $('llmEngine').value = wasKernel ? 'lfm2kernel' : 'webllm';
+    syncLlmEngineUi();
+  }
+  return ok;
+}
+
+async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
   const myGen = ++generationId;
   const messages = [
     { role: 'system', content: $('systemPrompt').value.trim() },
@@ -656,7 +680,7 @@ async function askAndSpeak(userText, bubbleEl) {
         if (myGen !== generationId) { try { await iterator.return?.(); } catch (e) {} break; }
         // Watchdog: a stalled WebLLM stream (GPU hiccup/device trouble)
         // otherwise hangs forever with no error and no reply.
-        const timeoutMs = loggedFirst ? 30000 : 12000;
+        const timeoutMs = loggedFirst ? 30000 : 65000;
         const step = await Promise.race([
           iterator.next(),
           new Promise((r) => setTimeout(() => r(TIMEOUT), timeoutMs)),
@@ -738,6 +762,19 @@ async function askAndSpeak(userText, bubbleEl) {
     reply = '';
   }
   log('LLM: reply done in ' + Math.round(performance.now() - t0) + ' ms (' + String(reply || '').length + ' chars).');
+  // Stalled generation (no reply at all): rebuild the engine once and retry
+  // this same turn automatically so the user doesn't have to repeat.
+  if (!reply && myGen === generationId) {
+    llmStuckCount++;
+    if (!retriedAfterStall && llmStuckCount <= 2) {
+      log('LLM: auto-recovering after stall (attempt ' + llmStuckCount + '/2)…');
+      const ok = await rebuildLlmAfterStall();
+      if (ok) return askAndSpeak(userText, bubbleEl, true);
+    } else if (llmStuckCount >= 3) {
+      log('LLM: repeated stalls — WebGPU appears unstable in this browser. Restart Chrome or use the server tester at http://127.0.0.1:8001/.');
+      llmStuckCount = 0;
+    }
+  }
   if (reply && myGen === generationId) {
     history.push({ role: 'user', content: userText }, { role: 'assistant', content: reply });
     history = history.slice(-6);
@@ -1428,6 +1465,7 @@ window.__webgpuTest = {
   ask: (text) => askAndSpeak(text, bubble('bot', '')),
   lfmProbe: async (msgs) => { if (!lfmModel) return 'no lfmModel'; let out = ''; const c = new AbortController(); for await (const { text } of lfmModel.generate(msgs, { maxNewTokens: 60, signal: c.signal })) { out = text; } return out; },
   lfmReset: () => { try { lfmModel?.reset?.(); } catch (e) {} history = []; },
+  getEngine: () => llmEngine,
   getState: () => ({ modelsReady, speaking, liveActive, llm: lfmModel ? 'lfm2-kernel' : llmEngine ? 'loaded' : null, asr: scicom ? 'scicom-' + scicom.kind : asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
 };
 </script>
