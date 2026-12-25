@@ -75,6 +75,14 @@
       <span class="stage">SETTINGS — MODELS &amp; PROMPT (download once, then cached in your browser)</span>
   <div class="row">
     <div>
+      <label for="llmEngine">LLM engine</label>
+      <select id="llmEngine">
+        <option value="lfm2kernel" selected>LFM2 custom kernels — 230M, fastest on weak GPUs (Pascal-safe)</option>
+        <option value="webllm">WebLLM — Qwen/Gemma selectable below (needs stronger GPU)</option>
+      </select>
+      <div class="hint" id="llmEngineHint">Hand-written WGSL kernels (webml-community/lfm2-webgpu-kernels) running LFM2.5-230M Q4_0 GGUF directly. Small model = weaker answers, but loads and replies fast even on old GPUs. Updates arrive via the thinking toggle below.</div>
+    </div>
+    <div id="llmModelWrap">
       <label for="llmModel">LLM (WebLLM / WebGPU)</label>
       <select id="llmModel">
         <option value="gemma4">Gemma 4 E2B it — smarter, ~3.4 GB VRAM, may need shader-f16 GPU</option>
@@ -267,7 +275,18 @@ async function waitForAdapter(attempts = 10, delayMs = 2000) {
 })();
 
 // --- Model loading ---
-let llmEngine = null, asrPipe = null, ttsInst = null, modelsReady = false;
+let llmEngine = null, lfmModel = null, currentLfmAbort = null, asrPipe = null, ttsInst = null, modelsReady = false;
+function syncLlmEngineUi() {
+  const kernel = $('llmEngine').value === 'lfm2kernel';
+  const sel = $('llmModel');
+  sel.disabled = kernel;
+  $('llmModelWrap').style.opacity = kernel ? '0.45' : '';
+  $('llmEngineHint').textContent = kernel
+    ? 'Hand-written WGSL kernels (webml-community/lfm2-webgpu-kernels) running LFM2.5-230M Q4_0 GGUF directly. Small model = weaker answers, but loads and replies fast even on old GPUs.'
+    : 'WebLLM runtimes below (q4f16/f32 picked from shader-f16 support; bigger models may lose the GPU device on small/shared GPUs — Qwen2.5-0.5B is the proven fallback).';
+}
+$('llmEngine').addEventListener('change', syncLlmEngineUi);
+syncLlmEngineUi();
 
 async function loadAllModels() {
   const btn = $('loadBtn');
@@ -298,6 +317,42 @@ async function loadAllModels() {
     // fallback (bigger models can lose the device on small/shared GPUs).
     const order = [...new Set([...variantsFor(catalog), ...variantsFor(MODELS.qwen05)])];
     log('LLM: loading ' + catalog.label + ' (shader-f16: ' + hasF16 + ', trying ' + order.join(' then ') + ')…');
+    let usedKernelEngine = false;
+    if ($('llmEngine').value === 'lfm2kernel') {
+      try {
+        const LFM_ID = 'LiquidAI/LFM2.5-230M-GGUF';
+        setLoad(0.02, 'Loading LFM2 custom-kernel engine (' + LFM_ID + ')…');
+        const bundleUrl = URL.createObjectURL(new Blob([(await (await fetch('https://huggingface.co/spaces/webml-community/lfm2-webgpu-kernels/resolve/main/lfm2_5.js')).text())], { type: 'text/javascript' }));
+        const lfm = (await import(bundleUrl)).Lfm2Mobile;
+        const avail = await lfm.checkAvailability(LFM_ID);
+        log('LFM2 checkAvailability: ' + JSON.stringify(avail));
+        if (!avail.ok) throw new Error('LFM2 kernel engine unavailable on this device: ' + (avail.reason || 'unknown reason'));
+        lfmModel = await lfm.load(LFM_ID, {
+          onProgress: (e) => {
+            const f = (typeof e?.fraction === 'number') ? e.fraction : null;
+            setLoad(f !== null ? 0.03 + 0.55 * f : null, e?.message || ('Loading LFM2… ' + (e?.status || '')));
+          },
+        });
+        log('LFM2 kernel LLM ready. deviceInfo: ' + JSON.stringify(lfmModel.deviceInfo ? lfmModel.deviceInfo() : {}));
+        setLoad(0.60, 'Warming up LFM2 kernels (compiling shaders, can take a minute)…');
+        await lfmModel.warmup();
+        log('LFM2 kernels warmed up.');
+        // Sanity probe: some GPUs (e.g. Intel gen-9 without subgroups) run
+        // the kernels but produce blank/garbage logits. Detect that here
+        // and fall back to WebLLM instead of failing every reply.
+        let probe = '';
+        for await (const { text } of lfmModel.generate([{ role: 'user', content: 'Hello' }], { maxNewTokens: 16 })) probe = text;
+        if (!String(probe || '').trim()) {
+          throw new Error('LFM2 kernel probe produced empty output (likely unsupported GPU kernels on this adapter)');
+        }
+        log('LFM2 sanity probe OK: ' + String(probe).trim().slice(0, 80));
+        usedKernelEngine = true;
+      } catch (e) {
+        log('LFM2 kernel engine failed (' + e.message + ') — falling back to WebLLM models below.');
+        lfmModel = null;
+        usedKernelEngine = false;
+      }
+    }
     const webllm = await import('https://esm.run/@mlc-ai/web-llm');
     // Cache API backend (default): works for LFS-backed repos (Qwen).
     // Gemma 4's Xet-backed shards can fail cache.add on some networks
@@ -307,7 +362,7 @@ async function loadAllModels() {
     // already-cached shards are reused.
     const appConfig = { ...webllm.prebuiltAppConfig, cacheBackend: 'cache' };
     let lastErr = null;
-    for (const modelId of order) {
+    for (const modelId of (usedKernelEngine ? [] : order)) {
       for (let attempt = 1; attempt <= 3 && !llmEngine; attempt++) {
         setLoad(0.02, 'Loading LLM ' + modelId + (attempt > 1 ? ' (retry ' + attempt + '/3, cached shards are reused)' : ' (first load downloads it, can be minutes)') + '…');
         try {
@@ -341,12 +396,13 @@ async function loadAllModels() {
       }
       if (llmEngine) break;
     }
-    if (!llmEngine) throw lastErr || new Error('LLM load failed');
+    if (!llmEngine && !usedKernelEngine) throw lastErr || new Error('LLM load failed');
     log('LLM ready.');
     // Compile generation shaders now (first real reply would otherwise pay
     // tens of seconds for it on some GPUs).
     setLoad(0.60, 'Warming up LLM generation (compiling shaders, can take a minute)…');
     let warmupErr = null;
+    if (!usedKernelEngine) {
     try {
       await llmEngine.chat.completions.create({
         messages: [{ role: 'user', content: 'Hi' }], max_tokens: 8, temperature: 0, enable_thinking: false,
@@ -363,6 +419,7 @@ async function loadAllModels() {
       try { await Promise.race([llmEngine.unload(), new Promise((r) => setTimeout(r, 5000))]); } catch (e) {}
       llmEngine = null;
       throw new Error('GPU ran out of memory loading that model (device lost during warmup). Pick Qwen2.5 0.5B in the LLM dropdown, close other GPU-heavy tabs/apps, then Load models again.');
+    }
     }
 
     const asrModel = $('asrModel').value;
@@ -569,10 +626,16 @@ async function askAndSpeak(userText, bubbleEl) {
   let loggedFirst = false;
   const producer = (async () => {
     try {
-      const chunks = await llmEngine.chat.completions.create({
-        messages, stream: true, temperature: 0.7, top_p: 0.9, max_tokens: 220,
-        enable_thinking: $('thinkingToggle').checked,
-      });
+      let chunks;
+      if (lfmModel) {
+        currentLfmAbort = new AbortController();
+        chunks = lfmModel.generate(messages, { maxNewTokens: 220, signal: currentLfmAbort.signal });
+      } else {
+        chunks = await llmEngine.chat.completions.create({
+          messages, stream: true, temperature: 0.7, top_p: 0.9, max_tokens: 220,
+          enable_thinking: $('thinkingToggle').checked,
+        });
+      }
       log('LLM: generation started, waiting for first token…');
       const stripper = makeThinkStripper();
       const handleVisible = (delta) => {
@@ -587,6 +650,7 @@ async function askAndSpeak(userText, bubbleEl) {
         if (clause) { buffer = clause.remain; queue.push(clause.piece); wake(); }
       };
       const iterator = chunks[Symbol.asyncIterator]();
+      let prevFullLen = 0;
       const TIMEOUT = Symbol('llm-timeout');
       while (true) {
         if (myGen !== generationId) { try { await iterator.return?.(); } catch (e) {} break; }
@@ -599,13 +663,19 @@ async function askAndSpeak(userText, bubbleEl) {
         ]);
         if (step === TIMEOUT) {
           log('LLM: no tokens for ' + Math.round(timeoutMs / 1000) + 's — generation appears stuck; interrupting it.');
-          try { llmEngine.interruptGenerate(); } catch (e) {}
+          try { llmEngine?.interruptGenerate(); } catch (e) {}
+          try { currentLfmAbort?.abort(); } catch (e) {}
           try { await iterator.return?.(); } catch (e) {}
           if (bubbleEl && !fullReply) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(LLM stuck — no tokens received, see log)';
           break;
         }
         if (step.done) break;
-        const rawDelta = step.value.choices?.[0]?.delta?.content || '';
+        let rawDelta = step.value?.choices?.[0]?.delta?.content || '';
+        if (!rawDelta && typeof step.value?.text === 'string') {
+          // LFM2 kernel engine yields cumulative full text per token.
+          rawDelta = step.value.text.slice(prevFullLen);
+          prevFullLen = step.value.text.length;
+        }
         if (!rawDelta) continue;
         handleVisible(stripper.push(rawDelta));
       }
@@ -662,6 +732,11 @@ async function askAndSpeak(userText, bubbleEl) {
   }
   let reply = fullReply;
   try { reply = (await producer) || fullReply; } catch (e) { log('LLM producer await failed: ' + e.message); }
+  if (reply && !String(reply).trim()) {
+    log('LLM: reply was whitespace-only (model produced no text).');
+    if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + '(empty reply from model — see log)';
+    reply = '';
+  }
   log('LLM: reply done in ' + Math.round(performance.now() - t0) + ' ms (' + String(reply || '').length + ' chars).');
   if (reply && myGen === generationId) {
     history.push({ role: 'user', content: userText }, { role: 'assistant', content: reply });
@@ -1077,7 +1152,6 @@ async function processSamples(samples, rate, bubbleEl = null) {
     setLiveStatus('Thinking and speaking (streaming)...');
     const botEl = bubble('bot', '');
     const cleanUser = lexical.join(' ') || heardRaw;
-    history.push({ role: 'user', content: cleanUser });
     const reply = await askAndSpeak(cleanUser, botEl);
     if (reply) log('Live: reply played. Listening again...');
     else log('Live: no LLM reply for that turn (generation interrupted or failed — see log above).');
@@ -1123,6 +1197,7 @@ function confirmInterrupt(now, reason = 'loud') {
   interruptLoudMs = 0;
   generationId++;
   try { llmEngine?.interruptGenerate?.(); } catch (e) {}
+  try { currentLfmAbort?.abort(); } catch (e) {}
   stopPlayback();
   speaking = false;
   setLiveStatus('Interrupting — hearing you, keep talking');
@@ -1326,6 +1401,7 @@ function stopLive() {
   pendingSamples = null; pendingRate = 0;
   generationId++;
   try { llmEngine?.interruptGenerate?.(); } catch (e) {}
+  try { currentLfmAbort?.abort(); } catch (e) {}
   stopPlayback();
   speaking = false;
   if (liveTimer) clearInterval(liveTimer);
@@ -1350,7 +1426,9 @@ window.__webgpuTest = {
   makeThinkStripper,
   interruptGateForTest: (loudMs, interimText, botText, audioPlaying = true) => { const s = currentBotText; currentBotText = botText || ''; const g = interruptGate({ loudMs, interimText, audioPlaying }); currentBotText = s; return g; },
   ask: (text) => askAndSpeak(text, bubble('bot', '')),
-  getState: () => ({ modelsReady, speaking, liveActive, llm: llmEngine ? 'loaded' : null, asr: scicom ? 'scicom-' + scicom.kind : asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
+  lfmProbe: async (msgs) => { if (!lfmModel) return 'no lfmModel'; let out = ''; const c = new AbortController(); for await (const { text } of lfmModel.generate(msgs, { maxNewTokens: 60, signal: c.signal })) { out = text; } return out; },
+  lfmReset: () => { try { lfmModel?.reset?.(); } catch (e) {} history = []; },
+  getState: () => ({ modelsReady, speaking, liveActive, llm: lfmModel ? 'lfm2-kernel' : llmEngine ? 'loaded' : null, asr: scicom ? 'scicom-' + scicom.kind : asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
 };
 </script>
 </body>
