@@ -61,12 +61,16 @@ text box under the live card tests LLM→TTS without a microphone.
   conversation bubble (fast with Scicom; Whisper snapshots are
   heavier), then finalized into the same bubble at the segment end —
   long utterances appear and keep appending as you talk.
-- **Interruption / echo:** talk-over uses the same interim-transcript
-  min-words gate as the server tester (≥350 ms loud + ≥2 real words
-  from interim ASR, or ≥900 ms loud with no interim yet), plus an echo
-  guard: if the interim transcript matches the bot's current sentence,
-  it's speaker bleed, not you, and is ignored. Headphones still help a
-  lot — without them the bot can hear itself and “interrupt” itself.
+- **Interruption / echo / queue:** while audio is playing, talk-over
+  uses the interim-transcript min-words gate (≥350 ms loud + ≥2 real
+  words from interim ASR, or ≥900 ms loud with no interim yet) plus an
+  echo guard (interim matching the bot's current sentence = speaker
+  bleed, ignored). While the LLM is still *thinking* (no audio yet),
+  speech is only captured — no interim ASR runs (it would steal CPU
+  from generation and delay first tokens) and generation is never
+  cancelled; the captured speech is queued and processed as the next
+  turn right after the current reply finishes. Headphones still help
+  a lot with echo.
 - **GPU memory / device lost:** bigger models (Qwen3-1.7B q4f32,
   Gemma 4) can exhaust a small/shared GPU (“Device was lost… less
   resource-intensive model”). The loader detects device-lost/OOM

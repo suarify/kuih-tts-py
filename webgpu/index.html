@@ -39,6 +39,9 @@
   .spinner { display:inline-block; width:18px; height:18px; border:3px solid #16303d; border-top-color:#E05244; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-3px; margin-right:.45rem; }
   @keyframes spin { to { transform:rotate(360deg); } }
   .hidden { display:none; }
+  .modal-backdrop { position:fixed; inset:0; background:rgba(22,48,61,.45); z-index:60; display:flex; align-items:flex-start; justify-content:center; overflow-y:auto; padding:1rem; }
+  .modal-box { width:min(760px,100%); }
+  .live-top { display:flex; justify-content:space-between; align-items:center; }
   #kuihAvatar { text-align:center; margin:.4rem 0; }
   #kuihAvatar svg { width:150px; max-width:50vw; height:auto; }
   .lapis-body { transform-box:fill-box; transform-origin:50% 92%; }
@@ -65,8 +68,11 @@
 <p class="hint" style="margin-top:.2rem">Pure in-browser version: WebGPU LLM + Whisper ASR + Kuih TTS. No server, no uploads — models download once into this browser and run locally.</p>
 <p><span class="badge badge-webgpu">⚡ WebGPU</span><span class="badge badge-kuih">Kuih TTS voice</span><span class="badge badge-webgpu" id="gpuBadge">checking GPU…</span></p>
 
-<div class="card">
-  <span class="stage">MODELS (download once, then cached in your browser)</span>
+<div id="settingsModal" class="hidden modal-backdrop">
+  <div class="modal-box">
+    <div class="card" style="margin:0">
+      <button id="settingsClose" class="plain" type="button" style="float:right">×</button>
+      <span class="stage">SETTINGS — MODELS &amp; PROMPT (download once, then cached in your browser)</span>
   <div class="row">
     <div>
       <label for="llmModel">LLM (WebLLM / WebGPU)</label>
@@ -112,12 +118,12 @@
     </div>
   </div>
   <button id="loadBtn" type="button">Load models</button>
-  <div id="loadRow" class="hidden"><span class="spinner" aria-hidden="true"></span><span id="loadText">Loading…</span></div>
-  <div class="bar"><div id="loadBar"></div></div>
-  <div class="hint" id="loadStatus">Nothing loaded yet. First load downloads the models (needs internet once); after that it is fully offline from the browser cache.</div>
+  <span class="hint">Loading progress shows at the top of the conversation box. Or just press Start there — models load automatically. First load downloads them (needs internet once); after that it is fully offline from the browser cache.</span>
   <label for="systemPrompt">System prompt</label>
   <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian voice assistant. ALWAYS answer in natural Manglish. Never answer in formal English, formal Bahasa Melayu or Mandarin alone. Mix English and Bahasa Melayu in every reply and mix a few Malay words into every sentence (for example memang, sikit, boleh, pergi, hari ini, sangat, bersama), add a short Mandarin phrase now and then (好啊, 可以, 没问题, 谢谢), and end most sentences with a particle such as lah, leh, lor, mah, bah or ah, without forcing it when unnatural. Keep to one or two short spoken sentences. Examples: Q: How is the weather today? A: Hari ini panas sikit lah, but okay saja — 好啊, jangan lupa minum air banyak ya! Q: Apa khabar awak hari ini? A: Baik saja lor, thanks for asking — 好啊, jom sembang pasal rancangan hari ini? Be kind and encouraging, never argue, and if you do not know something, say so kindly and ask a simpler question. Only switch to a single language if the user explicitly asks for only that language.</textarea>
-</div>
+      </div>
+    </div>
+  </div>
 
 <div id="kuihAvatar" class="state-idle" aria-hidden="true">
   <svg viewBox="0 0 200 150" role="img" aria-label="Animated kuih lapis mascot">
@@ -142,7 +148,13 @@
 </div>
 
 <div class="card">
-  <span class="stage">LIVE CONVERSATION (pure WebGPU, no server)</span>
+  <div class="live-top">
+    <span class="stage">LIVE CONVERSATION (pure WebGPU, no server)</span>
+    <button id="settingsBtn" class="plain" type="button">⚙ Settings</button>
+  </div>
+  <div id="loadRow" class="hidden" style="margin-top:.5rem"><span class="spinner" aria-hidden="true"></span><span id="loadText">Loading…</span></div>
+  <div class="bar"><div id="loadBar"></div></div>
+  <div class="hint" id="loadStatus">Nothing loaded yet. Press Start live conversation — models load automatically (progress above).</div>
   <p class="hint">Press Start and the models load automatically (progress above), then talk normally. The browser segments your speech, transcribes it, streams the reply from the WebGPU LLM, and speaks it with Kuih — sentence by sentence as it is generated. You can interrupt while it speaks (loud sustained speech stops playback). Use headphones.</p>
   <button id="liveBtn" type="button">Start live conversation</button>
   <div class="hint" id="liveStatus">Load the models first.</div>
@@ -395,6 +407,11 @@ async function loadAllModels() {
   }
 }
 $('loadBtn').addEventListener('click', loadAllModels);
+function closeSettings() { $('settingsModal').classList.add('hidden'); }
+$('settingsBtn').addEventListener('click', () => $('settingsModal').classList.remove('hidden'));
+$('settingsClose').addEventListener('click', closeSettings);
+$('settingsModal').addEventListener('click', (e) => { if (e.target.id === 'settingsModal') closeSettings(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSettings(); });
 
 // --- Audio playback (gapless, faded) ---
 let actx = null, currentSource = null, currentWaiter = null;
@@ -556,6 +573,7 @@ async function askAndSpeak(userText, bubbleEl) {
         messages, stream: true, temperature: 0.7, top_p: 0.9, max_tokens: 220,
         enable_thinking: $('thinkingToggle').checked,
       });
+      log('LLM: generation started, waiting for first token…');
       const stripper = makeThinkStripper();
       const handleVisible = (delta) => {
         if (!delta) return;
@@ -574,7 +592,7 @@ async function askAndSpeak(userText, bubbleEl) {
         if (myGen !== generationId) { try { await iterator.return?.(); } catch (e) {} break; }
         // Watchdog: a stalled WebLLM stream (GPU hiccup/device trouble)
         // otherwise hangs forever with no error and no reply.
-        const timeoutMs = loggedFirst ? 30000 : 20000;
+        const timeoutMs = loggedFirst ? 30000 : 12000;
         const step = await Promise.race([
           iterator.next(),
           new Promise((r) => setTimeout(() => r(TIMEOUT), timeoutMs)),
@@ -1150,6 +1168,48 @@ function liveTick() {
     return;
   }
   if (botSpeaking || liveBusy) {
+    if (!speaking) {
+      // Thinking phase (LLM busy, no audio yet): capture only — NO interim
+      // ASR here, it steals CPU from generation and delays first tokens.
+      // Speech heard now is queued as the next turn; it never cancels
+      // the pending reply.
+      if (rms > interruptThreshold) {
+        if (!interruptCand) {
+          interruptCand = true;
+          interruptLoudMs = 0;
+          interruptQuietMs = 0;
+          liveGen++;
+          liveInterimText = '';
+          livePcm = livePreRoll.slice();
+          setLiveStatus('Hearing you... (queued for after the reply)');
+          log('Live: hearing you while bot is thinking — queued, will process after its reply.');
+        }
+        interruptLoudMs += 50;
+        interruptQuietMs = 0;
+        liveLastLoud = now;
+      } else if (interruptCand) {
+        interruptQuietMs += 50;
+        if (interruptQuietMs >= 600) {
+          if (interruptLoudMs >= 400 && livePcm.length && liveCtx) {
+            const tot = livePcm.reduce((a, c) => a + c.length, 0);
+            const merged = new Float32Array(tot);
+            let off = 0;
+            for (const c of livePcm) { merged.set(c, off); off += c.length; }
+            pendingSamples = merged;
+            pendingRate = liveCtx.sampleRate;
+            log('Live: queued speech heard while thinking as next turn.');
+          } else {
+            log('Live: brief sound while thinking ignored (loud ' + Math.round(interruptLoudMs) + ' ms).');
+          }
+          interruptCand = false;
+          interruptLoudMs = 0;
+          liveInterimText = '';
+          livePcm = [];
+        }
+      }
+      return;
+    }
+    // Audio is playing: interim-gated interrupt (min-words + echo guard).
     if (rms > interruptThreshold) {
       if (!interruptCand) {
         interruptCand = true;
@@ -1176,19 +1236,7 @@ function liveTick() {
       if (lateGate.interrupt) {
         confirmInterrupt(now, lateGate.reason);
       } else if (interruptQuietMs >= 700) {
-        // Speech heard while the bot was thinking (not playing) is queued
-        // as the next turn instead of being dropped or cancelling the reply.
-        if (lexicalWordCount(liveInterimText) >= 2 && !looksLikeEcho(liveInterimText) && livePcm.length && liveCtx) {
-          const tot = livePcm.reduce((a, c) => a + c.length, 0);
-          const merged = new Float32Array(tot);
-          let off = 0;
-          for (const c of livePcm) { merged.set(c, off); off += c.length; }
-          pendingSamples = merged;
-          pendingRate = liveCtx.sampleRate;
-          log('Live: queued speech heard while thinking as next turn.');
-        } else {
-          log('Live: brief sound while the bot was busy ignored (' + lateGate.reason + ').');
-        }
+        log('Live: brief sound while the bot was speaking ignored (' + lateGate.reason + ').');
         interruptCand = false;
         interruptLoudMs = 0;
         liveInterimText = '';
