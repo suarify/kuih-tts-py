@@ -173,6 +173,7 @@
     <input type="text" id="askText" placeholder="Type something..." style="flex:1">
     <button id="askBtn" type="button" disabled>Ask</button>
   </div>
+  <button id="seedBtn" class="plain" type="button" disabled>Example chat (from the LFM2 demo)</button>
   <audio id="player" controls preload="none" style="width:100%;margin-top:.6rem"></audio>
 </div>
 
@@ -454,6 +455,7 @@ async function loadAllModels() {
     llmStuckCount = 0;
     $('liveBtn').disabled = false;
     $('askBtn').disabled = false;
+    $('seedBtn').disabled = false;
     setStatus('Models ready. Press Start, or type a message below.');
     setAvatar('idle');
   } catch (e) {
@@ -633,11 +635,17 @@ async function rebuildLlmAfterStall() {
 
 async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
   const myGen = ++generationId;
-  const messages = [
-    { role: 'system', content: $('systemPrompt').value.trim() },
-    ...history.slice(-6),
-    { role: 'user', content: userText },
-  ];
+  const isKernel = !!lfmModel;
+  // The LFM2 kernel runtime uses its own chat template (plain user/assistant
+  // turns, as in the source Space demo) — a system message can make the 230M
+  // model produce empty output. WebLLM keeps the Manglish system prompt.
+  const messages = isKernel
+    ? [...history.slice(-6), { role: 'user', content: userText }]
+    : [
+        { role: 'system', content: $('systemPrompt').value.trim() },
+        ...history.slice(-6),
+        { role: 'user', content: userText },
+      ];
   const queue = [];
   let notify = null, streamDone = false, buffer = '', fullReply = '';
   const wake = () => { if (notify) { const n = notify; notify = null; n(); } };
@@ -646,7 +654,7 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
     return queue.shift();
   };
   const t0 = performance.now();
-  log('LLM: asking ' + (llmEngine && llmEngine.modelId ? llmEngine.modelId : 'model') + ' (thinking ' + ($('thinkingToggle').checked ? 'on' : 'off') + '): ' + String(userText).slice(0, 100));
+  log('LLM: asking ' + (isKernel ? 'LFM2 kernel (plain chat template, ' + messages.length + ' msgs)' : (llmEngine && llmEngine.modelId ? llmEngine.modelId : 'model')) + ' (thinking ' + ($('thinkingToggle').checked ? 'on' : 'off') + '): ' + String(userText).slice(0, 100));
   let loggedFirst = false;
   const producer = (async () => {
     try {
@@ -694,6 +702,7 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
           break;
         }
         if (step.done) break;
+        if (lfmModel && !loggedFirst) log('LFM2: first chunk received after ' + Math.round(performance.now() - t0) + ' ms');
         let rawDelta = step.value?.choices?.[0]?.delta?.content || '';
         if (!rawDelta && typeof step.value?.text === 'string') {
           // LFM2 kernel engine yields cumulative full text per token.
@@ -791,6 +800,12 @@ $('askBtn').addEventListener('click', async () => {
   const botEl = bubble('bot', '');
   await askAndSpeak(text, botEl);
   if (liveActive) setStatus('Listening... speak now');
+});
+$('seedBtn').addEventListener('click', async () => {
+  if (!modelsReady) return;
+  const text = 'Extract the name, company, email, and phone number from this text as JSON:\n\n"Hi, I\'m Priya Nair from Acme Robotics — reach me at priya.nair@acme.dev or +1 (415) 555-0173."';
+  $('askText').value = text;
+  $('askBtn').click();
 });
 
 // --- ASR (Whisper ONNX) ---
@@ -1466,6 +1481,12 @@ window.__webgpuTest = {
   lfmProbe: async (msgs) => { if (!lfmModel) return 'no lfmModel'; let out = ''; const c = new AbortController(); for await (const { text } of lfmModel.generate(msgs, { maxNewTokens: 60, signal: c.signal })) { out = text; } return out; },
   lfmReset: () => { try { lfmModel?.reset?.(); } catch (e) {} history = []; },
   getEngine: () => llmEngine,
+  chatOnly: async (text) => {
+    if (!modelsReady) return 'not ready';
+    history = [];
+    const out = await askAndSpeak(text, bubble('bot', ''));
+    return out;
+  },
   getState: () => ({ modelsReady, speaking, liveActive, llm: lfmModel ? 'lfm2-kernel' : llmEngine ? 'loaded' : null, asr: scicom ? 'scicom-' + scicom.kind : asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
 };
 </script>
