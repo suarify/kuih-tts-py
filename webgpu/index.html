@@ -8,7 +8,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Architects+Daughter&family=Patrick+Hand&display=swap" rel="stylesheet">
 <style>
   body { font-family:'Patrick Hand',cursive,system-ui,sans-serif; margin:2rem auto; max-width:860px; padding:0 1rem; color:#16303d; background:linear-gradient(160deg,#FBE4DE,#F9F1E7 45%,#E9F1E6); min-height:100vh; }
-  h1 { font-family:'Anton',sans-serif; font-size:2.1rem; margin:0; text-transform:uppercase; letter-spacing:.02em; background:linear-gradient(180deg,#F28BA8 0%,#F6C445 34%,#8FD0A0 62%,#5FAE72 100%); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; }
+  h1 { font-family:'Anton',sans-serif; font-size:2.3rem; margin:0; text-transform:uppercase; letter-spacing:.02em; background:linear-gradient(180deg,#F28BA8 0%,#F6C445 34%,#8FD0A0 62%,#5FAE72 100%); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent; filter:drop-shadow(2px 2px 0 #16303d) drop-shadow(4px 5px 0 rgba(22,48,61,.45)); }
+  .logo-3d { display:inline-flex; align-items:center; gap:.6rem; }
+  .logo-3d svg { width:58px; height:auto; filter:drop-shadow(3px 4px 0 #16303d); }
   .header-row { display:flex; align-items:center; gap:.7rem; flex-wrap:wrap; }
   .card { background:#fffdf8; border:2px solid #16303d; border-radius:255px 15px 225px 15px/15px 225px 15px 255px; box-shadow:3px 4px 0 rgba(22,48,61,.18); padding:1rem 1.25rem; margin:1rem 0; }
   .card h3, summary { font-family:'Architects Daughter',cursive; }
@@ -39,10 +41,16 @@
   .spinner { display:inline-block; width:18px; height:18px; border:3px solid #16303d; border-top-color:#E05244; border-radius:50%; animation:spin .8s linear infinite; vertical-align:-3px; margin-right:.45rem; }
   @keyframes spin { to { transform:rotate(360deg); } }
   .hidden { display:none !important; }
-  .modal-backdrop { position:fixed; inset:0; background:rgba(22,48,61,.45); z-index:60; display:flex; align-items:flex-start; justify-content:center; overflow-y:auto; padding:1rem; }
+  .modal-backdrop { position:fixed; inset:0; background:rgba(22,48,61,.55); z-index:60; display:flex; align-items:flex-start; justify-content:center; overflow-y:auto; padding:1rem; }
   .modal-box { width:min(760px,100%); }
+  .modal-box .card { border:4px solid #16303d; box-shadow:8px 9px 0 #16303d; background:#fffdf8; }
+  .modal-box .stage, .modal-box label { font-family:'Anton',sans-serif; letter-spacing:.03em; -webkit-text-stroke:.6px #16303d; text-shadow:1px 1px 0 #16303d; }
+  .modal-box button { border:3px solid #16303d; font-family:'Anton',sans-serif; letter-spacing:.02em; box-shadow:3px 3px 0 #16303d; }
   .live-top { display:flex; justify-content:space-between; align-items:center; }
-  #kuihAvatar { text-align:center; margin:.4rem 0; }
+  #kuihAvatar { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); margin:0; z-index:40; cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; filter:drop-shadow(4px 6px 0 rgba(22,48,61,.45)) drop-shadow(0 8px 14px rgba(22,48,61,.28)); }
+  #kuihAvatar:active { cursor:grabbing; }
+  #kuihAvatar.smile-tap .mouth-smile { display:inline; }
+  #kuihAvatar.smile-tap .mouth-flat, #kuihAvatar.smile-tap .mouth-open { display:none; }
   #kuihAvatar svg { width:150px; max-width:50vw; height:auto; }
   .lapis-body { transform-box:fill-box; transform-origin:50% 92%; }
   .eye,.mouth,.layer,.arm-l,.arm-r { transform-box:fill-box; transform-origin:center; }
@@ -63,7 +71,19 @@
 </head>
 <body>
 <div class="header-row">
-  <h1>Kuih WebGPU voice bot</h1>
+  <div class="logo-3d">
+    <svg viewBox="0 0 48 52" role="img" aria-label="3D kuih lapis logo">
+      <path d="M8 14 L40 14 L40 42 L8 42 Z" fill="#16303d" transform="translate(3,3)"/>
+      <path d="M8 14 L14 9 L46 9 L40 14 Z" fill="#FFB3C1" stroke="#16303d" stroke-width="2"/>
+      <path d="M40 14 L46 9 L46 37 L40 42 Z" fill="#3E7C4F" stroke="#16303d" stroke-width="2"/>
+      <rect x="8" y="14" width="32" height="6" fill="#F28BA8" stroke="#16303d" stroke-width="1.6"/>
+      <rect x="8" y="20" width="32" height="6" fill="#F6C445" stroke="#16303d" stroke-width="1.6"/>
+      <rect x="8" y="26" width="32" height="6" fill="#8FD0A0" stroke="#16303d" stroke-width="1.6"/>
+      <rect x="8" y="32" width="32" height="6" fill="#5FAE72" stroke="#16303d" stroke-width="1.6"/>
+      <rect x="8" y="38" width="32" height="4" fill="#F28BA8" stroke="#16303d" stroke-width="1.6"/>
+    </svg>
+    <h1>Kuih WebGPU voice bot</h1>
+  </div>
 </div>
 <p class="hint" style="margin-top:.2rem">Pure in-browser version: WebGPU LLM + Whisper ASR + Kuih TTS. No server, no uploads — models download once into this browser and run locally.</p>
 <p><span class="badge badge-webgpu">⚡ WebGPU</span><span class="badge badge-kuih">Kuih TTS voice</span><span class="badge badge-webgpu" id="gpuBadge">checking GPU…</span></p>
@@ -140,10 +160,13 @@
     <g class="lapis-body">
       <path class="arm arm-l" d="M32,84 Q14,76 12,62" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
       <path class="arm arm-r" d="M168,84 Q186,76 188,62" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
-      <path class="layer l1" d="M30,106 Q65,98 100,106 T170,106 L170,124 Q100,132 30,124 Z" fill="#F28BA8" stroke="#16303d" stroke-width="2"/>
-      <path class="layer l2" d="M30,86 Q65,78 100,86 T170,86 L170,106 Q100,114 30,106 Z" fill="#F6C445" stroke="#16303d" stroke-width="2"/>
-      <path class="layer l3" d="M30,66 Q65,58 100,66 T170,66 L170,88 Q100,96 30,88 Z" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
-      <path class="layer l4" d="M30,46 Q65,38 100,46 T170,46 L170,68 Q100,76 30,68 Z" fill="#5FAE72" stroke="#16303d" stroke-width="2"/>
+      <path d="M30,106 Q65,98 100,106 T170,106 L170,124 Q100,132 30,124 Z" fill="#16303d" transform="translate(5,5)"/>
+      <path d="M30,46 Q65,38 100,46 T170,46 L170,124 Q100,132 30,124 Z" fill="#16303d" transform="translate(5,5)"/>
+      <path class="layer l1" d="M30,106 Q65,98 100,106 T170,106 L170,124 Q100,132 30,124 Z" fill="#F28BA8" stroke="#16303d" stroke-width="2.5"/>
+      <path class="layer l2" d="M30,86 Q65,78 100,86 T170,86 L170,106 Q100,114 30,106 Z" fill="#F6C445" stroke="#16303d" stroke-width="2.5"/>
+      <path class="layer l3" d="M30,66 Q65,58 100,66 T170,66 L170,88 Q100,96 30,88 Z" fill="#8FD0A0" stroke="#16303d" stroke-width="2.5"/>
+      <path class="layer l4" d="M30,46 Q65,38 100,46 T170,46 L170,68 Q100,76 30,68 Z" fill="#5FAE72" stroke="#16303d" stroke-width="2.5"/>
+      <path d="M155,48 L170,46 L170,124 L155,126 Z" fill="#16303d" opacity=".22"/>
       <g class="eye"><ellipse cx="75" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle cx="75" cy="78" r="4" fill="#16303d"/></g>
       <g class="eye"><ellipse cx="125" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle cx="125" cy="78" r="4" fill="#16303d"/></g>
       <circle cx="56" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
@@ -1472,6 +1495,41 @@ function stopLive() {
   log('Live conversation stopped.');
 }
 $('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else startLive(); });
+
+// Sticky draggable kuih: stays centred on screen while scrolling, can be
+// dragged anywhere, and a plain click smiles + starts (loading models first).
+let kuihDrag = null, kuihDragMoved = false, kuihSmileTimer = null;
+function kuihTap() {
+  if (kuihDragMoved) { kuihDragMoved = false; return; }
+  const el = $('kuihAvatar');
+  el.classList.add('smile-tap');
+  if (kuihSmileTimer) clearTimeout(kuihSmileTimer);
+  kuihSmileTimer = setTimeout(() => el.classList.remove('smile-tap'), 1600);
+  log('Kuih: hello!');
+  if (!liveActive) startLive();
+}
+const avatarEl = $('kuihAvatar');
+avatarEl.addEventListener('pointerdown', (e) => {
+  const r = avatarEl.getBoundingClientRect();
+  kuihDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origLeft: r.left, origTop: r.top, w: r.width, h: r.height };
+  kuihDragMoved = false;
+  avatarEl.style.transform = 'none';
+  avatarEl.style.left = r.left + 'px';
+  avatarEl.style.top = r.top + 'px';
+  try { avatarEl.setPointerCapture(e.pointerId); } catch (err) {}
+});
+avatarEl.addEventListener('pointermove', (e) => {
+  if (!kuihDrag || e.pointerId !== kuihDrag.id) return;
+  const dx = e.clientX - kuihDrag.startX, dy = e.clientY - kuihDrag.startY;
+  if (Math.abs(dx) + Math.abs(dy) > 5) kuihDragMoved = true;
+  avatarEl.style.left = Math.min(Math.max(0, window.innerWidth - kuihDrag.w), Math.max(0, kuihDrag.origLeft + dx)) + 'px';
+  avatarEl.style.top = Math.min(Math.max(0, window.innerHeight - kuihDrag.h), Math.max(0, kuihDrag.origTop + dy)) + 'px';
+});
+const endKuihDrag = (e) => { if (kuihDrag && e.pointerId === kuihDrag.id) kuihDrag = null; };
+avatarEl.addEventListener('pointerup', endKuihDrag);
+avatarEl.addEventListener('pointercancel', endKuihDrag);
+avatarEl.addEventListener('click', kuihTap);
+avatarEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kuihDragMoved = false; kuihTap(); } });
 
 window.__webgpuTest = {
   transcribeSamples,
