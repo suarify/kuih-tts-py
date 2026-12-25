@@ -479,6 +479,7 @@ function takeClause(buffer) {
 let history = [];
 let generationId = 0;
 let speaking = false;
+let currentBotText = '';
 
 async function synthSentence(text) {
   const { audio, sampleRate } = await ttsInst.speak(text);
@@ -586,6 +587,7 @@ async function askAndSpeak(userText, bubbleEl) {
   try {
     while (true) {
       let sentence, audioBuf;
+      currentBotText = '';
       try {
         if (prefetch) {
           const item = await prefetch.promise;
@@ -608,12 +610,14 @@ async function askAndSpeak(userText, bubbleEl) {
         prefetch = { promise: synthSentence(ns).then((b) => ({ sentence: ns, buffer: b })).catch((e) => { log('Prefetch TTS failed (' + e.message + ')'); return null; }) };
       }
       setAvatar('talking');
+      currentBotText = sentence || '';
       if (!loggedAudio) { loggedAudio = true; log('Streaming: first audio playing after ' + Math.round(performance.now() - t0) + ' ms'); }
       try { await playBuffer(audioBuf); } catch (e) { log('Playback error: ' + e.message); break; }
       if (myGen !== generationId) break;
     }
   } finally {
     speaking = false;
+    currentBotText = '';
     if (myGen === generationId) setAvatar(liveActive ? 'listening' : 'idle');
   }
   let reply = fullReply;
@@ -871,6 +875,46 @@ function setLiveStatus(t) {
   else if (t.startsWith('Stopped') || t.startsWith('Mic idle') || t.startsWith('Models ready')) setAvatar('idle');
 }
 
+let liveInterimText = '';
+function lexicalWordCount(text) {
+  const clean = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return 0;
+  let n = 0;
+  for (const tok of clean.split(' ')) {
+    const han = (tok.match(/[一-鿿㐀-䶿]/g) || []).length;
+    if (han) n += han;
+    else if (!FILLER_ONLY.has(tok)) n += 1;
+  }
+  return n;
+}
+function isFillerOnlyText(text) {
+  const toks = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter(Boolean);
+  return toks.length > 0 && lexicalWordCount(text) === 0;
+}
+function normalizeWords(text) {
+  return String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+}
+// Echo guard: if the interim transcript looks like the bot's own current
+// sentence, the mic is hearing the speakers, not the user.
+function looksLikeEcho(interim, botText) {
+  const a = normalizeWords(interim), b = normalizeWords(botText ?? currentBotText);
+  if (!a || !b) return false;
+  if (b.includes(a) || a.includes(b)) return true;
+  const sa = new Set(a.split(' ')), sb = new Set(b.split(' '));
+  let inter = 0;
+  for (const w of sa) if (sb.has(w)) inter++;
+  const union = new Set([...sa, ...sb]).size;
+  return union > 0 && inter / union >= 0.6;
+}
+function interruptGate({ loudMs = 0, interimText = '' } = {}) {
+  if (looksLikeEcho(interimText)) return { interrupt: false, reason: 'echo' };
+  if (loudMs < 350) return { interrupt: false, reason: 'too-brief' };
+  if (lexicalWordCount(interimText) >= 2) return { interrupt: true, reason: 'min-words' };
+  if (!String(interimText || '').trim() && loudMs >= 900) return { interrupt: true, reason: 'loud-no-interim' };
+  if (loudMs >= 1200 && String(interimText || '').trim() && !isFillerOnlyText(interimText)) return { interrupt: true, reason: 'loud-sustained' };
+  return { interrupt: false, reason: String(interimText || '').trim() ? 'filler-or-too-few-words' : 'awaiting-interim' };
+}
+
 function ensureLiveBubble() {
   if (!liveBubbleEl || !document.body.contains(liveBubbleEl)) liveBubbleEl = bubble('user', '');
   return liveBubbleEl;
@@ -880,7 +924,7 @@ function ensureLiveBubble() {
 // far and write it live into the current bubble (like the server tester's
 // interim transcript), so long utterances appear (and keep appending) as
 // they are spoken instead of only after the segment ends.
-async function liveInterimTranscribe(gen) {
+async function liveInterimTranscribe(gen, silent = false) {
   if (liveInterimBusy || !livePcm.length || !liveCtx) return;
   liveInterimBusy = true;
   const total = livePcm.reduce((a, c) => a + c.length, 0);
@@ -893,11 +937,14 @@ async function liveInterimTranscribe(gen) {
       const text = await transcribeSamples(snapshot, rate);
       if (gen !== liveGen || !liveActive) return;
       if (text) {
-        const el = ensureLiveBubble();
-        el.textContent = (el.dataset.prefix || '') + text;
-        const box = $('liveLog');
-        box.scrollTop = box.scrollHeight;
-        setLiveStatus('Live transcript: ' + text);
+        liveInterimText = text;
+        if (!silent) {
+          const el = ensureLiveBubble();
+          el.textContent = (el.dataset.prefix || '') + text;
+          const box = $('liveLog');
+          box.scrollTop = box.scrollHeight;
+          setLiveStatus('Live transcript: ' + text);
+        }
       }
     } catch (e) { /* interim is best-effort */ }
     finally { liveInterimBusy = false; }
@@ -948,7 +995,7 @@ function finishSegment() {
   if (merged.length) processSamples(merged, liveCtx.sampleRate, el).catch((e) => log('Live encode error: ' + e.message));
 }
 
-function confirmInterrupt(now) {
+function confirmInterrupt(now, reason = 'loud') {
   interruptCand = false;
   liveRecording = true;
   liveGen++;
@@ -963,7 +1010,7 @@ function confirmInterrupt(now) {
   stopPlayback();
   speaking = false;
   setLiveStatus('Interrupting — hearing you, keep talking');
-  log('Live: you interrupted the bot. Listening to you...');
+  log('Live: you interrupted the bot (' + reason + '). Listening to you...');
 }
 
 function liveTick() {
@@ -1002,18 +1049,31 @@ function liveTick() {
         interruptCand = true;
         interruptLoudMs = 0;
         interruptQuietMs = 0;
+        liveGen++;
+        liveInterimText = '';
+        liveInterimTimer = now;
         livePcm = livePreRoll.slice();
         setLiveStatus('Hearing you... keep talking');
       }
       interruptLoudMs += 50;
       interruptQuietMs = 0;
       liveLastLoud = now;
-      if (interruptLoudMs >= 700) confirmInterrupt(now);
+      if (interruptLoudMs >= 200 && now - liveInterimTimer > 300 && !liveInterimBusy) {
+        liveInterimTimer = now;
+        liveInterimTranscribe(liveGen, true);
+      }
+      const gate = interruptGate({ loudMs: interruptLoudMs, interimText: liveInterimText });
+      if (gate.interrupt) confirmInterrupt(now, gate.reason);
     } else if (interruptCand) {
       interruptQuietMs += 50;
-      if (interruptQuietMs >= 700) {
+      const lateGate = interruptGate({ loudMs: interruptLoudMs, interimText: liveInterimText });
+      if (lateGate.interrupt) {
+        confirmInterrupt(now, lateGate.reason);
+      } else if (interruptQuietMs >= 700) {
+        log('Live: brief sound while the bot was busy ignored (' + lateGate.reason + ').');
         interruptCand = false;
         interruptLoudMs = 0;
+        liveInterimText = '';
         livePcm = [];
       }
     }
@@ -1025,6 +1085,7 @@ function liveTick() {
       livePcm = livePreRoll.slice();
       liveRecording = true;
       liveGen++;
+      liveInterimText = '';
       liveInterimTimer = now;
       ensureLiveBubble();
       liveStartedAt = now - liveStartCandMs;
@@ -1119,6 +1180,7 @@ $('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else 
 window.__webgpuTest = {
   transcribeSamples,
   makeThinkStripper,
+  interruptGateForTest: (loudMs, interimText, botText) => { const s = currentBotText; currentBotText = botText || ''; const g = interruptGate({ loudMs, interimText }); currentBotText = s; return g; },
   ask: (text) => askAndSpeak(text, bubble('bot', '')),
   getState: () => ({ modelsReady, speaking, liveActive, llm: llmEngine ? 'loaded' : null, asr: scicom ? 'scicom-' + scicom.kind : asrPipe ? 'loaded' : null, tts: ttsInst ? ttsInst.provider : null }),
 };
