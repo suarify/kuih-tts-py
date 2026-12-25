@@ -121,7 +121,31 @@
   /* Live conversation: softly blur everything except chat bubbles + avatar */
   .live-blur { position:fixed; inset:0; z-index:30; pointer-events:none; opacity:0; transition:opacity .35s; backdrop-filter:blur(2.5px); -webkit-backdrop-filter:blur(2.5px); }
   body.live-on .live-blur { opacity:1; }
-  body.live-on #liveLog .live-user, body.live-on #liveLog .live-bot { position:relative; z-index:35; }
+  body.live-on #liveLog .live-user, body.live-on #liveLog .live-bot,
+  body.live-on #liveBtn { position:relative; z-index:35; }
+  /* Wave indicator around the avatar for talking + listening */
+  #kuihAvatar .wave-halo {
+    position:absolute; left:50%; top:50%; width:356px; height:356px;
+    transform:translate(-50%,-50%); border-radius:50%; pointer-events:none; opacity:0;
+    background:repeating-conic-gradient(from 0deg, #16303d 0deg 2deg, transparent 2deg 12deg);
+    -webkit-mask:radial-gradient(transparent 0 155px, #000 157px 172px, transparent 174px);
+    mask:radial-gradient(transparent 0 155px, #000 157px 172px, transparent 174px);
+    transition:opacity .2s;
+  }
+  #kuihAvatar .wave-ripple {
+    position:absolute; left:50%; top:50%; width:299px; height:299px;
+    transform:translate(-50%,-50%); border-radius:50%; border:3px solid #16303d;
+    opacity:0; pointer-events:none;
+  }
+  #kuihAvatar.state-talking .wave-halo, #kuihAvatar.state-listening .wave-halo,
+  #kuihAvatar.state-talking .wave-ripple, #kuihAvatar.state-listening .wave-ripple { display:inline; }
+  #kuihAvatar.state-talking .wave-halo { opacity:.9; animation:haloTalk .45s ease-in-out infinite alternate; }
+  #kuihAvatar.state-listening .wave-halo { opacity:calc(.15 + var(--mic, 0) * .85); animation:haloListen .5s ease-in-out infinite alternate; }
+  #kuihAvatar.state-talking .wave-ripple, #kuihAvatar.state-listening .wave-ripple { animation:ripple 1.2s ease-out infinite; }
+  #kuihAvatar.state-talking .wave-ripple.r2, #kuihAvatar.state-listening .wave-ripple.r2 { animation-delay:.6s; }
+  @keyframes haloTalk { from{transform:translate(-50%,-50%) rotate(0deg) scale(1);} to{transform:translate(-50%,-50%) rotate(6deg) scale(1.06);} }
+  @keyframes haloListen { from{transform:translate(-50%,-50%) rotate(0deg) scale(calc(.98 + var(--mic, 0) * .04));} to{transform:translate(-50%,-50%) rotate(-6deg) scale(calc(1.02 + var(--mic, 0) * .10));} }
+  @keyframes ripple { 0%{transform:translate(-50%,-50%) scale(1);opacity:.6;} 100%{transform:translate(-50%,-50%) scale(1.32);opacity:0;} }
   /* Mic-reactive listening ring and hearing cues */
   #kuihAvatar .voice-ring {
     position:absolute; left:50%; top:50%; width:299px; height:299px;
@@ -279,6 +303,9 @@
 <div class="live-blur" aria-hidden="true"></div>
 
 <div id="kuihAvatar" class="state-idle avatar-hop" aria-hidden="true">
+  <div class="wave-halo"></div>
+  <div class="wave-ripple r1"></div>
+  <div class="wave-ripple r2"></div>
   <div class="voice-ring"></div>
   <div class="orb"></div>
   <svg viewBox="0 0 200 150" role="img" aria-label="Animated kuih mascot">
