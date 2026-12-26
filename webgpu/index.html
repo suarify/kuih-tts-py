@@ -954,80 +954,6 @@ function makeThinkStripper() {
   };
 }
 
-// Safety net for Markdown that slips past the system prompt: strip all
-// Markdown syntax while keeping normal word spacing intact.
-function cleanMdFragment(s) {
-  return String(s || '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}#{1,6}[ \t]+/gm, '')
-    .replace(/^\s{0,3}>[ \t]?/gm, '')
-    .replace(/^\s*[-+*][ \t]+/gm, '')
-    .replace(/^\s*\d+[.)][ \t]+/gm, '')
-    .replace(/^\s*\|.*\|\s*$/gm, ' ')
-    .replace(/^\s*:?-{3,}:?(\s*\|.*)?$/gm, ' ')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/__([^_]+)__/g, '$1')
-    .replace(/\*([^*\n]+)\*/g, '$1')
-    .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:]|$)/g, '$1$2')
-    .replace(/~~([^~]+)~~/g, '$1')
-    .replace(/<[^>\n]{1,80}>/g, '');
-}
-function stripMarkdown(s) {
-  return cleanMdFragment(s)
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\s*\n\s*/g, ' ')
-    .trim();
-}
-// Streaming-safe Markdown stripper: always cleans the accumulated raw reply
-// and emits only the new, safe suffix (holding a short tail so Markdown tokens
-// split across chunks are cleaned with full context and spacing is preserved).
-function makeMdStream() {
-  let raw = '', emitted = '';
-  return {
-    push(delta, flush = false) {
-      raw += delta || '';
-      let cut = raw.length;
-      if (!flush) {
-        const win = Math.max(0, raw.length - 100);
-        const tail = raw.slice(win);
-        const MARKERS = ['```', '**', '__', '![', '[', '`', '*', '_', '<'];
-        let earliest = -1;
-        for (const m of MARKERS) {
-          let idx = -1;
-          while ((idx = tail.indexOf(m, idx + 1)) >= 0) {
-            const pos = win + idx;
-            const after = raw.slice(pos + m.length);
-            const closed = (m === '[' || m === '![')
-              ? (after.includes('](') && after.includes(')'))
-              : after.includes(m === '<' ? '>' : m);
-            if (!closed) {
-              if (earliest < 0 || pos < earliest) earliest = pos;
-              break;
-            }
-          }
-        }
-        cut = earliest >= 0 ? earliest : raw.length;
-      }
-      const clean = stripMarkdown(raw.slice(0, cut));
-      const safe = flush ? clean : clean.slice(0, Math.max(0, clean.length - 16));
-      if (!safe.startsWith(emitted)) {
-        if (!flush) return '';
-        let k = 0;
-        while (k < Math.min(safe.length, emitted.length) && safe[k] === emitted[k]) k++;
-        const tailOut = safe.slice(k);
-        emitted = safe;
-        return tailOut;
-      }
-      const out = safe.slice(emitted.length);
-      emitted = safe;
-      return out;
-    },
-  };
-}
-
 let llmStuckCount = 0;
 async function rebuildLlmAfterStall() {
   // A stalled WebLLM generator usually means its GPU context is in a bad
@@ -1116,10 +1042,9 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
         });
       }
       log('LLM: generation started, waiting for first token…');
+      // Plain spoken replies come from the system prompt; no manual Markdown parsing.
       const stripper = makeThinkStripper();
-      const md = makeMdStream();
-      const handleVisible = (rawDelta) => {
-        const delta = md.push(rawDelta);
+      const handleVisible = (delta) => {
         if (!delta) return;
         if (!loggedFirst) { loggedFirst = true; log('Streaming: LLM first tokens in ' + Math.round(performance.now() - t0) + ' ms'); }
         fullReply += delta;
@@ -1162,7 +1087,6 @@ async function askAndSpeak(userText, bubbleEl, retriedAfterStall = false) {
         handleVisible(stripper.push(rawDelta));
       }
       handleVisible(stripper.push('', true));
-      handleVisible('', true);
       const fin = splitSentences(buffer, true);
       for (const s of fin.sentences) queue.push(s);
       return fullReply;
@@ -2024,8 +1948,6 @@ setInterval(() => {
 window.__webgpuTest = {
   transcribeSamples,
   makeThinkStripper,
-  stripMarkdown,
-  makeMdStream,
   playBuffer,
   prepareWordHighlight,
   renderAvatar,
