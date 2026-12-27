@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuih TTS OpenAI Endpoint Tester</title>
+<style>
+  body { font-family: system-ui, -apple-system, Arial, sans-serif; margin: 2rem auto; max-width: 760px; padding: 0 1rem; color: #16303d; background: #fdf6ee; }
+  h1 { font-size: 1.4rem; margin-bottom: .2rem; }
+  .sub { color: #5b6b72; margin-top: 0; }
+  .card { background: #fff; border: 2px solid #16303d; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  label { display: block; font-weight: 600; margin: .7rem 0 .25rem; font-size: .9rem; }
+  input[type=text], input[type=password], input[type=number], select, textarea { width: 100%; box-sizing: border-box; padding: .5rem; border: 1.5px solid #16303d; border-radius: 10px; font: inherit; background: #fff; }
+  textarea { min-height: 5.5rem; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  button { font: inherit; font-weight: 700; padding: .55rem 1.1rem; border-radius: 999px; border: 2px solid #16303d; background: #fff0ee; color: #c93a2c; cursor: pointer; margin: .4rem .4rem .4rem 0; }
+  button:hover { background: #ffe3de; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.plain { color: #16303d; background: #fff; }
+  audio { width: 100%; margin-top: .6rem; }
+  #log { background: #16303d; color: #d9f2d5; padding: .8rem 1rem; border-radius: 12px; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; white-space: pre-wrap; min-height: 3.2rem; }
+  .hint { font-size: .82rem; color: #5b6b72; margin-top: .2rem; }
+  a.download { font-weight: 700; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<h1>Kuih TTS endpoint tester</h1>
+<p class="sub">Generate speech through the OpenAI-compatible endpoint, play it, and record it.</p>
+
+<div class="card">
+  <div class="row">
+    <div>
+      <label for="baseUrl">API base URL</label>
+      <input type="text" id="baseUrl" value="">
+      <div class="hint">Defaults to this server. For a local file or another host, set e.g. http://localhost:8000</div>
+    </div>
+    <div>
+      <label for="apiKey">API key (only if the server sets API_KEY)</label>
+      <input type="password" id="apiKey" autocomplete="off" placeholder="optional">
+    </div>
+  </div>
+  <button class="plain" id="loadModelsBtn" type="button">Reload models</button>
+
+  <label for="text">Text to speak</label>
+  <textarea id="text">我帮你check一下，kalau boleh, I call you back later lah.</textarea>
+
+  <div class="row">
+    <div>
+      <label for="model">Model</label>
+      <select id="model"></select>
+    </div>
+    <div>
+      <label for="voice">Voice</label>
+      <select id="voice">
+        <option value="">Auto (from model)</option>
+        <option value="alloy">alloy (OpenAI)</option>
+        <option value="echo">echo (OpenAI)</option>
+        <option value="fable">fable (OpenAI)</option>
+        <option value="onyx">onyx (OpenAI)</option>
+        <option value="nova">nova (OpenAI)</option>
+        <option value="shimmer">shimmer (OpenAI)</option>
+        <optgroup label="Kuih voices">
+          <option value="yeeling">yeeling</option>
+          <option value="yiklun">yiklun</option>
+          <option value="yamini">yamini</option>
+          <option value="yogesh">yogesh</option>
+          <option value="yana">yana</option>
+          <option value="yazir">yazir</option>
+          <option value="yashini">yashini (Tamil)</option>
+          <option value="yogeshan">yogeshan (Tamil)</option>
+          <option value="yeelian">yeelian (Hokkien)</option>
+          <option value="yiklung">yiklung (Hokkien)</option>
+          <option value="yeelinghk">yeelinghk (Cantonese)</option>
+          <option value="yiklunghk">yiklunghk (Cantonese)</option>
+        </optgroup>
+      </select>
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <label for="format">Response format</label>
+      <select id="format">
+        <option value="wav">wav</option>
+        <option value="mp3">mp3</option>
+        <option value="flac">flac</option>
+        <option value="opus">opus</option>
+        <option value="pcm">pcm (download only, cannot play in browser)</option>
+      </select>
+    </div>
+    <div>
+      <label for="speed">Speed: <span id="speedVal">1.00</span></label>
+      <input type="range" id="speed" min="0.25" max="4" step="0.05" value="1" style="width:100%">
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <label for="pitch">Pitch (semitones, empty = voice default)</label>
+      <input type="number" id="pitch" step="0.5" min="-4" max="4" placeholder="default">
+    </div>
+    <div>
+      <label for="volume">Volume (empty = 1, peak-safe)</label>
+      <input type="number" id="volume" step="0.05" min="0" max="2" placeholder="1">
+    </div>
+  </div>
+
+  <div style="margin-top:.8rem">
+    <label style="display:inline;font-weight:400"><input type="checkbox" id="stream"> Stream response</label>
+    <label style="display:inline;font-weight:400;margin-left:1rem"><input type="checkbox" id="recordPlayback"> Record playback while it plays</label>
+  </div>
+
+  <div style="margin-top:.8rem">
+    <button id="generateBtn" type="button">Generate and play</button>
+    <button id="stopBtn" class="plain" type="button">Stop</button>
+    <a id="downloadLink" class="download hidden" href="#" download="kuih-speech.wav">Download audio</a>
+  </div>
+
+  <audio id="player" controls preload="none"></audio>
+  <div class="hint" id="audioInfo">No audio generated yet.</div>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0">Record</h3>
+  <button id="micBtn" type="button">Record microphone</button>
+  <a id="micDownload" class="download hidden" href="#" download="kuih-mic-recording.webm">Download recording</a>
+  <div class="hint">Microphone recording plays back below. With “Record playback” ticked above, generated speech is captured while it plays instead of using the microphone.</div>
+  <audio id="recPlayer" controls preload="none"></audio>
+</div>
+
+<div class="card">
+  <h3 style="margin-top:0">Request log</h3>
+  <div id="log">Ready.</div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const baseInput = $('baseUrl'), keyInput = $('apiKey'), modelSel = $('model'), voiceSel = $('voice');
+const formatSel = $('format'), speedInput = $('speed'), speedVal = $('speedVal');
+const pitchInput = $('pitch'), volumeInput = $('volume'), streamChk = $('stream'), recChk = $('recordPlayback');
+const player = $('player'), recPlayer = $('recPlayer'), logEl = $('log'), audioInfo = $('audioInfo');
+
+const FALLBACK_MODELS = ['kuih-tts', 'tts-1', 'tts-1-hd', 'yeeling-fast', 'yana-fast', 'yashini-fast', 'yeelian-fast', 'yeelinghk-fast'];
+let currentUrl = null, currentBlob = null, actx = null, mediaDest = null, sourceNode = null;
+let recorder = null, recChunks = [], micStream = null, micRecorder = null, micChunks = [];
+
+if (location.protocol === 'http:' || location.protocol === 'https:') {
+  baseInput.value = location.origin;
+} else {
+  baseInput.value = 'http://localhost:8000';
+}
+
+function base() { return baseInput.value.replace(/\/+$/, ''); }
+function headers(json) {
+  const h = {};
+  if (json) h['Content-Type'] = 'application/json';
+  const k = keyInput.value.trim();
+  if (k) h['Authorization'] = 'Bearer ' + k;
+  return h;
+}
+function log(msg) { logEl.textContent = msg; }
+function setModels(ids, note) {
+  const prev = modelSel.value;
+  modelSel.innerHTML = '';
+  for (const id of ids) {
+    const o = document.createElement('option');
+    o.value = id; o.textContent = id;
+    modelSel.appendChild(o);
+  }
+  if (ids.includes(prev)) modelSel.value = prev;
+  if (note) log(note + ' (' + ids.length + ' models)');
+}
+async function loadModels() {
+  try {
+    const r = await fetch(base() + '/v1/models', { headers: headers(false) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    setModels(d.data.map(m => m.id), 'Loaded models from ' + base());
+  } catch (e) {
+    setModels(FALLBACK_MODELS, 'Could not load models (' + e.message + '). Showing defaults.');
+  }
+}
+$('loadModelsBtn').addEventListener('click', loadModels);
+speedInput.addEventListener('input', () => { speedVal.textContent = Number(speedInput.value).toFixed(2); });
+
+function ensureGraph() {
+  if (actx) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  actx = new AC();
+  sourceNode = actx.createMediaElementSource(player);
+  sourceNode.connect(actx.destination);
+  mediaDest = actx.createMediaStreamDestination();
+  sourceNode.connect(mediaDest);
+}
+async function startPlaybackRecording() {
+  try {
+    ensureGraph();
+    await actx.resume();
+    recChunks = [];
+    recorder = new MediaRecorder(mediaDest.stream);
+    recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+    recorder.onstop = finishPlaybackRecording;
+    recorder.start();
+    return true;
+  } catch (e) {
+    log('Playback recording failed: ' + e.message);
+    return false;
+  }
+}
+function finishPlaybackRecording() {
+  if (!recorder) return;
+  const type = recorder.mimeType || 'audio/webm';
+  const blob = new Blob(recChunks, { type });
+  const url = URL.createObjectURL(blob);
+  recPlayer.src = url;
+  const dl = $('micDownload');
+  dl.href = url;
+  dl.download = 'kuih-playback-recording.webm';
+  dl.classList.remove('hidden');
+  recorder = null;
+  log('Playback recording ready: ' + blob.size + ' bytes. Press play on the recording player.');
+}
+player.addEventListener('ended', () => { if (recorder && recorder.state !== 'inactive') recorder.stop(); });
+player.addEventListener('loadedmetadata', () => {
+  audioInfo.textContent = 'Duration ' + player.duration.toFixed(2) + ' s' +
+    (currentBlob ? ', ' + currentBlob.size + ' bytes' : '');
+});
+
+async function generate() {
+  const payload = {
+    model: modelSel.value,
+    input: $('text').value,
+    response_format: formatSel.value,
+    speed: Number(speedInput.value),
+    stream: streamChk.checked,
+  };
+  if (voiceSel.value) payload.voice = voiceSel.value;
+  if (pitchInput.value !== '') payload.pitch = Number(pitchInput.value);
+  if (volumeInput.value !== '') payload.volume = Number(volumeInput.value);
+  log('POST ' + base() + '/v1/audio/speech\n' + JSON.stringify(payload));
+  $('generateBtn').disabled = true;
+  try {
+    const r = await fetch(base() + '/v1/audio/speech', {
+      method: 'POST', headers: headers(true), body: JSON.stringify(payload),
+    });
+    if (!r.ok) {
+      let msg = 'HTTP ' + r.status;
+      try { const d = await r.json(); msg += ': ' + (d.error?.message || JSON.stringify(d)); } catch (e) { /* keep status */ }
+      throw new Error(msg);
+    }
+    const blob = await r.blob();
+    currentBlob = blob;
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentUrl = URL.createObjectURL(blob);
+    const ext = formatSel.value === 'pcm' ? 'pcm' : formatSel.value;
+    const dl = $('downloadLink');
+    dl.href = currentUrl;
+    dl.download = 'kuih-speech.' + ext;
+    dl.classList.remove('hidden');
+    log('Response ' + r.status + ' ' + (r.headers.get('content-type') || '') + ' ' + blob.size + ' bytes');
+    if (formatSel.value === 'pcm') {
+      player.removeAttribute('src');
+      audioInfo.textContent = 'PCM cannot play in the browser. Use Download audio.';
+      return;
+    }
+    player.src = currentUrl;
+    if (recChk.checked) await startPlaybackRecording();
+    try {
+      await player.play();
+      log(logEl.textContent + '\nPlaying...');
+    } catch (e) {
+      log(logEl.textContent + '\nGenerated. Press play on the audio player (autoplay was blocked).');
+    }
+  } catch (e) {
+    log('Error: ' + e.message);
+  } finally {
+    $('generateBtn').disabled = false;
+  }
+}
+$('generateBtn').addEventListener('click', generate);
+$('stopBtn').addEventListener('click', () => {
+  player.pause();
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  if (micRecorder && micRecorder.state !== 'inactive') micRecorder.stop();
+});
+
+$('micBtn').addEventListener('click', async () => {
+  if (micRecorder && micRecorder.state === 'recording') { micRecorder.stop(); return; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    log('Microphone failed: ' + e.message);
+    return;
+  }
+  micChunks = [];
+  micRecorder = new MediaRecorder(micStream);
+  micRecorder.ondataavailable = (e) => { if (e.data.size) micChunks.push(e.data); };
+  micRecorder.onstop = () => {
+    micStream.getTracks().forEach(t => t.stop());
+    const blob = new Blob(micChunks, { type: micRecorder.mimeType || 'audio/webm' });
+    const url = URL.createObjectURL(blob);
+    recPlayer.src = url;
+    const dl = $('micDownload');
+    dl.href = url;
+    dl.download = 'kuih-mic-recording.webm';
+    dl.classList.remove('hidden');
+    $('micBtn').textContent = 'Record microphone';
+    log('Microphone recording ready: ' + blob.size + ' bytes.');
+    micRecorder = null;
+  };
+  micRecorder.start();
+  $('micBtn').textContent = 'Stop recording';
+  log('Recording microphone... click Stop recording when done.');
+});
+
+loadModels();
+</script>
+</body>
+</html>

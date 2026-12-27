@@ -1,0 +1,6 @@
+pipecat-ai>=1.19,<2
+sherpa-onnx
+fastapi
+uvicorn[standard]
+python-multipart
+httpx

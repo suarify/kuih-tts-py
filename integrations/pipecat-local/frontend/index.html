@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kuih Pipecat Cascade Tester</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Architects+Daughter&family=Patrick+Hand&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23e05244'/></svg>">
+<style>
+  body { font-family: 'Patrick Hand', cursive, system-ui, sans-serif; margin: 2rem auto; max-width: 820px; padding: 0 1rem; color: #16303d; background: linear-gradient(160deg, #FBE4DE, #F9F1E7 45%, #E9F1E6); min-height: 100vh; }
+  h1 { font-family: 'Anton', sans-serif; font-size: 2.1rem; margin-bottom: .2rem; text-transform: uppercase; letter-spacing: .02em; background: linear-gradient(180deg, #F28BA8 0%, #F6C445 34%, #8FD0A0 62%, #5FAE72 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+  .card h3 { font-family: 'Architects Daughter', cursive; }
+  .sub { color: #5b6b72; margin-top: 0; }
+  .card { background: #fffdf8; border: 2px solid #16303d; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; box-shadow: 3px 4px 0 rgba(22,48,61,.18); padding: 1rem 1.25rem; margin: 1rem 0; }
+  .card h3 { margin-top: 0; }
+  label { display: block; font-weight: 600; margin: .7rem 0 .25rem; font-size: .9rem; }
+  input[type=text], input[type=password], input[type=number], select, textarea { width: 100%; box-sizing: border-box; padding: .5rem; border: 2px solid #16303d; border-radius: 18px 6px 15px 6px / 6px 15px 6px 18px; font: inherit; background: #fffdf8; }
+  textarea { min-height: 4.2rem; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+  button { font: inherit; font-weight: 700; padding: .55rem 1.1rem; border-radius: 999px; border: 2px solid #16303d; background: #E05244; color: #fff; cursor: pointer; margin: .4rem .4rem .4rem 0; }
+  button:hover { background: #C93A2C; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.plain { color: #16303d; background: #fff; }
+  audio { width: 100%; margin-top: .6rem; }
+  #log { background: #16303d; color: #d9f2d5; padding: .8rem 1rem; border-radius: 12px; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; white-space: pre-wrap; min-height: 5rem; }
+  .hint { font-size: .82rem; color: #5b6b72; margin-top: .2rem; }
+  .stage { font-size: .78rem; font-weight: 800; letter-spacing: .06em; color: #265c36; }
+  .links a { color: #265c36; font-weight: 700; }
+  .hero-img { display: block; width: min(430px, 100%); height: auto; margin: .5rem auto; border: 2px solid #16303d; border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px; box-shadow: 3px 4px 0 rgba(22,48,61,.18); }
+  #kuihAvatar { text-align: center; margin: .2rem 0 .4rem; }
+  #kuihAvatar svg { width: 140px; max-width: 40vw; height: auto; }
+  .lapis-body { transform-box: fill-box; transform-origin: 50% 92%; }
+  .eye, .mouth, .layer, .arm-l, .arm-r { transform-box: fill-box; transform-origin: center; }
+  .state-idle .lapis-body { animation: kuihFidget 3.2s ease-in-out infinite; }
+  @keyframes kuihFidget { 0%,100% { transform: translateY(0) rotate(-1deg); } 25% { transform: translateY(-1.5px) rotate(1.2deg); } 50% { transform: translateY(0) rotate(-.6deg); } 75% { transform: translateY(-2px) rotate(.8deg); } }
+  .eye { animation: kuihBlink 4.6s infinite; }
+  @keyframes kuihBlink { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+  .state-listening .lapis-body { animation: kuihListen 1.1s ease-in-out infinite; }
+  @keyframes kuihListen { 0%,100% { transform: translateY(0) rotate(-2.5deg) scale(1); } 50% { transform: translateY(-3px) rotate(-2.5deg) scale(1.03); } }
+  .state-listening .pupil { animation: kuihLook .9s ease-in-out infinite; }
+  @keyframes kuihLook { 0%,100% { transform: translate(0,0); } 50% { transform: translate(1.5px,-2px); } }
+  .state-listening .arm-l { animation: kuihWaveL .9s ease-in-out infinite; }
+  .state-listening .arm-r { animation: kuihWaveR .9s ease-in-out infinite; }
+  @keyframes kuihWaveL { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(-14deg); } }
+  @keyframes kuihWaveR { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(14deg); } }
+  .state-talking .lapis-body { animation: kuihTalk .45s ease-in-out infinite alternate; }
+  @keyframes kuihTalk { from { transform: translateY(0) scaleY(1); } to { transform: translateY(-2.5px) scaleY(1.04); } }
+  .state-talking .mouth { animation: kuihMouth .16s ease-in-out infinite alternate; }
+  @keyframes kuihMouth { from { transform: scaleY(.35); } to { transform: scaleY(1.6); } }
+  .state-talking .layer { animation: kuihBounce .45s ease-in-out infinite alternate; }
+  .state-talking .l2 { animation-delay: .06s; }
+  .state-talking .l3 { animation-delay: .12s; }
+  .state-talking .l4 { animation-delay: .18s; }
+  @keyframes kuihBounce { from { transform: translateY(0); } to { transform: translateY(-1.6px); } }
+  .badge { display: inline-block; padding: .15rem .65rem; border: 2px solid #16303d; border-radius: 22px 7px 18px 7px / 7px 18px 7px 22px; font-weight: 700; font-size: .8rem; margin-right: .4rem; }
+  .badge-pipecat { background: #EDE9FF; color: #5B3DF0; }
+  .badge-kuih { background: #FFE9E5; color: #c93a2c; }
+  details.card > summary { font-family: 'Architects Daughter', cursive; font-size: 1.15rem; font-weight: 700; cursor: pointer; list-style: none; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::before { content: '▸ '; color: #265c36; }
+  details.card[open] > summary::before { content: '▾ '; }
+  #kuihAvatar { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); margin: 0; z-index: 40; filter: drop-shadow(0 4px 10px rgba(22,48,61,.25)); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #kuihAvatar:active { cursor: grabbing; }
+  .state-idle .mouth-smile, .state-idle .mouth-open { display: none; }
+  .state-listening .mouth-flat, .state-listening .mouth-open { display: none; }
+  .state-talking .mouth-flat, .state-talking .mouth-smile { display: none; }
+  .info-btn { width: 2.8rem; padding: .45rem 0; font-size: 1.15rem; line-height: 1; border-radius: 999px; }
+  .load-spinner { display: inline-block; width: 18px; height: 18px; border: 3px solid #16303d; border-top-color: #E05244; border-radius: 50%; animation: kuihSpin .8s linear infinite; vertical-align: -3px; margin-right: .45rem; }
+  @keyframes kuihSpin { to { transform: rotate(360deg); } }
+  .header-row { display: flex; align-items: center; gap: .7rem; }
+  .header-row h1 { margin: 0; }
+  .live-top { display: flex; justify-content: space-between; align-items: center; }
+  #kuihAvatar { cursor: grab; }
+  #kuihAvatar.smile-tap .mouth-smile { display: inline; }
+  #kuihAvatar.smile-tap .mouth-flat, #kuihAvatar.smile-tap .mouth-open { display: none; }
+  #kuihAvatar.smile-tap .lapis-body { animation: kuihTalk .3s ease-in-out infinite alternate; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(22,48,61,.45); z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 1rem; }
+  .modal-box { width: min(760px, 100%); }
+  .live-user, .live-bot { white-space: pre-wrap; }
+  .hidden { display: none; }
+  #liveLog { max-height: 260px; overflow-y: auto; margin-top: .6rem; }
+  .live-user, .live-bot { padding: .45rem .8rem; border-radius: 14px; margin: .45rem 0; max-width: 88%; }
+  .live-user { background: #ffe9e5; margin-left: auto; text-align: right; }
+  .live-bot { background: #e7f4e7; margin-right: auto; }
+  a.download { font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="header-row">
+  <h1>Kuih Pipecat cascade tester</h1>
+  <button id="infoBtn" class="plain info-btn" type="button" aria-label="More information" title="More information">ⓘ</button>
+</div>
+<p class="sub">Live conversation first. Every pipeline choice lives behind the settings button inside the conversation box.</p>
+<p><span class="badge badge-pipecat">⚡ Pipecat pipeline</span><span class="badge badge-kuih">Kuih TTS voice</span></p>
+
+<div class="card hidden" id="pipelineCard">
+  <span class="stage">PIPELINE CHOICES</span>
+  <div class="row">
+    <div>
+      <label for="mode">Test mode</label>
+      <select id="mode">
+        <option value="full" selected>Full cascade (STT to LLM to TTS)</option>
+        <option value="tts">TTS only (type text, hear Kuih)</option>
+        <option value="stt">STT only (audio to text)</option>
+      </select>
+    </div>
+    <div>
+      <label for="engine">ASR engine (Malaysian ASR)</label>
+      <select id="engine">
+        <option value="transducer" selected>Malaysian Transducer (default)</option>
+        <option value="ctc">Malaysian CTC</option>
+      </select>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="provider">LLM provider</label>
+      <select id="provider">
+        <option value="friendly" selected>Friendly bot (built-in, no LLM server)</option>
+        <option value="echo">Echo (no LLM, repeats transcript)</option>
+        <option value="lfm">your local LLM via local LLM server</option>
+        <option value="custom">Custom OpenAI-compatible</option>
+      </select>
+    </div>
+    <div id="llmModelWrap">
+      <label for="llmModel">LLM model name</label>
+      <input type="text" id="llmModel" value="qwen2.5-1.5b-instruct">
+    </div>
+  </div>
+  <div class="row">
+    <div id="llmEndpointWrap">
+      <label for="llmEndpoint">LLM endpoint</label>
+      <select id="llmEndpoint">
+        <option value="llama-local" selected>Local LLM server · localhost:8080</option>
+        <option value="llama-docker">Local LLM server · Docker Compose (llm:8080)</option>
+        <option value="ollama">Ollama · localhost:11434</option>
+        <option value="openai">OpenAI API</option>
+        <option value="custom">Custom URL…</option>
+      </select>
+      <input type="text" id="llmBase" class="hidden" value="http://localhost:8080/v1" style="margin-top:.4rem">
+      <div class="hint" id="llmBaseHint">http://localhost:8080/v1</div>
+    </div>
+    <div id="llmKeyWrap">
+      <label for="llmKey">LLM API key</label>
+      <input type="password" id="llmKey" placeholder="local (not needed for the local server)">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="voice">Kuih voice</label>
+      <select id="voice"></select>
+      <div class="hint" id="voiceHint"></div>
+    </div>
+    <div>
+      <label for="size">Kuih size</label>
+      <select id="size"></select>
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label for="format">Audio format</label>
+      <select id="format">
+        <option value="wav" selected>wav</option>
+        <option value="mp3">mp3</option>
+        <option value="flac">flac</option>
+        <option value="opus">opus</option>
+        <option value="pcm">pcm (download only)</option>
+      </select>
+    </div>
+    <div>
+      <label for="testerEndpoint">Tester server</label>
+      <select id="testerEndpoint">
+        <option value="this" selected>This server (auto)</option>
+        <option value="localhost">http://localhost:8001</option>
+        <option value="custom">Custom…</option>
+      </select>
+      <input type="text" id="baseUrl" class="hidden" value="" style="margin-top:.4rem">
+      <div class="hint" id="testerHint"></div>
+    </div>
+  </div>
+  <label style="display:inline;font-weight:400"><input type="checkbox" id="recordPlayback"> Record Kuih playback while it plays</label>
+  <div style="margin-top:.8rem">
+    <button id="saveSettingsBtn" type="button">Save</button>
+    <span class="hint">Reloads options, restarts the live conversation if it is running, then closes.</span>
+  </div>
+  <div class="row">
+    <div>
+      <label for="llmPreset">LLM model preset (local, up to ~1 GB)</label>
+      <select id="llmPreset">
+        <option value="">Custom / current fields below</option>
+        <option value="custom|qwen2.5-1.5b-instruct" selected>Qwen2.5-1.5B Instruct Q4_K_M (default, smarter)</option>
+        <option value="custom|gemma-3-1b-it">Gemma 3 1B it Q4_K_M (806 MB)</option>
+        <option value="custom|qwen3-0.6b">Qwen3-0.6B Q8_0 (639 MB)</option>
+        <option value="lfm|your-local-llm">your local LLM Q4_K_M</option>
+        <option value="custom|qwen2.5-0.5b-instruct">Qwen2.5-0.5B Instruct Q4_K_M (fastest)</option>
+        <option value="custom|smollm2-360m-instruct">SmolLM2-360M Instruct Q8_0</option>
+        <option value="custom|gemma-3-270m-it">Gemma 3 270M it Q8_0 (292 MB)</option>
+        <option value="custom|gemma-4-e2b-it">Gemma 4 E2B it (self-hosted, multi-GB)</option>
+      </select>
+      <div class="hint">Presets set provider, model, and the local LLM endpoint below. Serve the matching GGUF with your local LLM server --alias set to that model name. In Docker Compose, switch LLM endpoint to “Docker Compose (llm:8080)”.</div>
+    </div>
+    <div id="systemPromptWrap">
+      <label for="systemPrompt">LLM system prompt (LFM/custom providers)</label>
+      <textarea id="systemPrompt" style="min-height:4.2rem">You are a warm, friendly Malaysian voice assistant. ALWAYS answer in natural Manglish. Never answer in formal English, formal Bahasa Melayu or Mandarin alone. Mix English and Bahasa Melayu in every reply and mix a few Malay words into every sentence (for example memang, sikit, boleh, pergi, hari ini, sangat, bersama), add a short Mandarin phrase now and then (好啊, 可以, 没问题, 谢谢), and end most sentences with a particle such as lah, leh, lor, mah, bah or ah. Keep to one or two short spoken sentences. Examples: Q: How is the weather today? A: Hari ini panas sikit lah, but okay saja — 好啊, jangan lupa minum air banyak ya! Q: Apa khabar awak hari ini? A: Baik saja lor, thanks for asking — 好啊, jom sembang pasal rancangan hari ini? Be kind and encouraging, never argue, and if you do not know something, say so kindly and ask a simpler question. Only switch to a single language if the user explicitly asks for only that language.</textarea>
+    </div>
+  </div>
+</div>
+
+<div id="kuihAvatar" class="state-idle" role="button" tabindex="0" title="Click to start the conversation" aria-label="Kuih lapis mascot. Click to start the conversation.">
+    <svg viewBox="0 0 200 150" role="img" aria-label="Animated kuih lapis mascot">
+      <circle cx="100" cy="26" r="10" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
+      <circle cx="100" cy="24" r="2.5" fill="#16303d"/>
+      <g class="lapis-body">
+        <path class="arm arm-l" d="M32,84 Q14,76 12,62" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
+        <path class="arm arm-r" d="M168,84 Q186,76 188,62" fill="none" stroke="#16303d" stroke-width="3" stroke-linecap="round"/>
+        <path class="layer l1" d="M30,106 Q65,98 100,106 T170,106 L170,124 Q100,132 30,124 Z" fill="#F28BA8" stroke="#16303d" stroke-width="2"/>
+        <path class="layer l2" d="M30,86 Q65,78 100,86 T170,86 L170,106 Q100,114 30,106 Z" fill="#F6C445" stroke="#16303d" stroke-width="2"/>
+        <path class="layer l3" d="M30,66 Q65,58 100,66 T170,66 L170,88 Q100,96 30,88 Z" fill="#8FD0A0" stroke="#16303d" stroke-width="2"/>
+        <path class="layer l4" d="M30,46 Q65,38 100,46 T170,46 L170,68 Q100,76 30,68 Z" fill="#5FAE72" stroke="#16303d" stroke-width="2"/>
+        <g class="eye"><ellipse cx="75" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle class="pupil" cx="75" cy="78" r="4" fill="#16303d"/></g>
+        <g class="eye"><ellipse cx="125" cy="76" rx="10" ry="12" fill="#fff" stroke="#16303d" stroke-width="2"/><circle class="pupil" cx="125" cy="78" r="4" fill="#16303d"/></g>
+        <circle cx="56" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
+        <circle cx="144" cy="94" r="6" fill="#FFB3C1" opacity=".85"/>
+        <path class="mouth mouth-flat" d="M90,99 L110,99" fill="none" stroke="#16303d" stroke-width="2.5" stroke-linecap="round"/>
+        <path class="mouth mouth-smile" d="M87,93 Q100,106 113,93" fill="none" stroke="#16303d" stroke-width="2.5" stroke-linecap="round"/>
+        <ellipse class="mouth mouth-open" cx="100" cy="96" rx="11" ry="6" fill="#7A2E22"/>
+      </g>
+    </svg>
+</div>
+
+<div class="card">
+  <div class="live-top">
+    <span class="stage">LIVE CONVERSATION</span>
+    <button id="settingsBtn" class="plain" type="button">⚙ Settings</button>
+  </div>
+  <p class="hint">Start listening, then talk normally. The browser segments your speech on silence,
+  transcribes it with the selected ASR engine, sends it to the selected LLM provider,
+  and speaks the reply with Kuih, then listens again. Use headphones so the speaker output
+  is not picked up as your next turn. Settings (gear) choose every hop; tap the Cascade log heading below to expand it.</p>
+  <button id="liveBtn" type="button">Start live conversation</button>
+  <div class="hint" id="liveStatus">Mic idle.</div>
+  <div id="liveLoading" class="hidden" role="status"><span class="load-spinner" aria-hidden="true"></span><span id="liveLoadingText">Loading models…</span></div>
+  <div style="height:8px;background:#eee;border-radius:99px;overflow:hidden;margin:.4rem 0"><div id="liveLevel" style="height:100%;width:0%;background:#6fbf73"></div></div>
+  <div id="liveLog"></div>
+</div>
+
+<div class="hidden">
+  <label for="text">Seed text (used for TTS-only mode and the generated test clip)</label>
+  <textarea id="text">Selamat pagi, saya dari Kuala Lumpur.</textarea>
+  <div>
+    <button id="micBtn" class="plain" type="button">Record microphone</button>
+    <button id="testClipBtn" class="plain" type="button">Use generated test audio</button>
+    <label style="display:inline-block;margin-left:.6rem">Upload audio <input type="file" id="fileInput" accept="audio/*,.wav,.mp3,.webm,.flac,.ogg"></label>
+  </div>
+  <audio id="inputPlayer" controls preload="none"></audio>
+  <div class="hint" id="inputInfo">No input audio yet. Record, upload, or generate the test clip.</div>
+</div>
+
+<div class="hidden">
+  <textarea id="transcript" placeholder="Transcription appears here. You can edit it before sending it to the LLM."></textarea>
+  <button id="transcribeBtn" class="plain" type="button">Transcribe input audio</button>
+</div>
+
+<div class="hidden">
+  <textarea id="reply" placeholder="LLM reply appears here. You can edit it before speaking."></textarea>
+  <button id="chatBtn" class="plain" type="button">Ask LLM</button>
+</div>
+
+<div class="hidden">
+  <div>
+    <button id="speakBtn" type="button">Speak reply with Kuih</button>
+    <a id="downloadLink" class="download hidden" href="#" download="kuih-speech.wav">Download audio</a>
+  </div>
+  <audio id="player" controls preload="none"></audio>
+  <div class="hint" id="audioInfo">No speech generated yet.</div>
+  <div class="hint">Playback recording (when ticked above):</div>
+  <audio id="recPlayer" controls preload="none"></audio>
+  <a id="recDownload" class="download hidden" href="#" download="kuih-playback-recording.webm">Download recording</a>
+</div>
+
+<details class="card">
+  <summary>Cascade log</summary>
+  <div id="log">Ready. Pick a mode, then Run full cascade.</div>
+</details>
+
+<div id="settingsModal" class="hidden modal-backdrop">
+  <div class="modal-box">
+    <div class="card" style="margin:0">
+      <button id="settingsClose" class="plain" type="button" style="float:right">×</button>
+      <span class="stage">SETTINGS</span>
+      <div id="settingsBox"></div>
+    </div>
+  </div>
+</div>
+
+<div id="infoModal" class="hidden modal-backdrop">
+  <div class="modal-box">
+    <div class="card" style="margin:0">
+      <button id="infoClose" class="plain" type="button" style="float:right">×</button>
+      <span class="stage">MORE INFORMATION</span>
+      <h3 style="margin:.4rem 0 .2rem">Kuih Pipecat voice bot tester</h3>
+      <p class="hint" style="margin-top:0">Talk normally and the bot listens, transcribes with Malaysian STT, thinks with the selected LLM, and speaks back with Kuih — then listens again. Use headphones so speaker output is not picked up as your next turn. The kuih lapis floats in the middle of the screen and follows you as you scroll, showing the state: flat mouth when idle, smile while listening, open mouth while talking. Click the kuih to start the conversation (and it smiles back).</p>
+      <p class="hint"><strong>Interrupting and fillers (Pipecat-style):</strong> you can talk over the bot while it is speaking — sustained speech with at least two real words stops its playback and becomes your turn, mirroring Pipecat VADParams (start 0.2 s, longer stop) and its MinWords turn-start gate. Short backchannels and fillers (“uhm”, “ah”, “mhm”, “yeah”) do not interrupt and are stripped from your transcript, so thinking sounds never become a fake turn. Headphones still help, because without them the bot’s own voice can be heard by the mic.</p>
+      <p class="hint"><strong>Self-hosted LLM (no WebGPU, no cloud):</strong> everything runs on your own machine or server. Serve Qwen2.5-1.5B (default, smarter) or a bigger GGUF such as Gemma 4 E2B with the Docker Compose bundle: download the GGUF into <code>integrations/pipecat-local/models/llm/</code>, run <code>docker compose up -d --build</code> there, then pick the “Docker Compose (llm:8080)” endpoint preset in Settings. See the README in that folder for the exact commands.</p>
+      <p class="hint"><strong>Settings in one line each:</strong> Malaysian Transducer is the default ASR engine (CTC is the alternative). LLM endpoint presets cover local LLM server on localhost, local LLM server in Docker Compose, Ollama, the OpenAI API, or a custom URL — Friendly and Echo need no server at all. Kuih voices: Yiklun (default) and the other rojak voices switch English, Melayu, Mandarin and Singlish mid-sentence; Yiklung/Yeelian are Hokkien-only and Yeeling/Yiklung (Cantonese) are Cantonese-only, and the server automatically falls back to a rojak voice for non-Hanzi text in those voices. <strong>Save</strong> reloads options, restarts the live conversation if it was running, and closes this settings panel after 1.5 seconds.</p>
+      <p class="hint"><strong>Run it:</strong> locally with <code>uvicorn fe_server:app --port 8001</code> plus local LLM server on 8080 for the default preset, or all-in-Docker with <code>docker compose up -d --build</code> in <code>integrations/pipecat-local/</code> (download the Qwen GGUF into <code>models/llm/</code> first, then pick the Docker Compose endpoint preset). The cascade log below is collapsed by default — tap its heading to expand it.</p>
+      <p class="links">
+        <a href="https://github.com/suarify/kuih-tts" target="_blank" rel="noopener">GitHub (main)</a> ·
+        <a href="https://github.com/suarify/kuih-tts-py" target="_blank" rel="noopener">GitHub (Python)</a> ·
+        <a href="https://suarify.github.io/kuih-tts/" target="_blank" rel="noopener">Live demo</a> ·
+        <a href="https://www.npmjs.com/package/@suarify/kuih-tts" target="_blank" rel="noopener">npm</a> ·
+        <a href="https://pypi.org/project/kuih-tts/" target="_blank" rel="noopener">PyPI</a>
+      </p>
+      <img class="hero-img" src="https://suarify-kuih-tts.static.hf.space/docs/screenshot-kuih.jpg" alt="Kuih TTS demo screenshot with character voices and live waveform" loading="lazy">
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+let inputBlob = null, inputUrl = null, micRecorder = null, micChunks = [], micStream = null;
+let actx = null, mediaDest = null, recorder = null, recChunks = [];
+let liveProc = null, livePcm = [], livePreRoll = [], livePreRollSamples = 0;
+let playlistActive = false;
+let aborter = null;
+const VOICE_FALLBACK = [
+  ['yeeling', 'Yeeling', ['fast', '1m', '2m', '9m']],
+  ['yiklun', 'Yiklun', ['fast', '1m', '2m', '9m']],
+  ['yamini', 'Yamini', ['fast', '1m', '2m', '9m']],
+  ['yogesh', 'Yogesh', ['fast', '1m', '2m', '9m']],
+  ['yana', 'Yana', ['fast', '1m', '2m', '9m']],
+  ['yazir', 'Yazir', ['fast', '1m', '2m', '9m']],
+  ['yashini', 'Yashini (Tamil)', ['fast', '1m', '2m', '9m']],
+  ['yogeshan', 'Yogeshan (Tamil)', ['fast', '1m', '2m', '9m']],
+  ['yeelian', 'Yeelian (Hokkien)', ['fast', '1m', '9m']],
+  ['yiklung', 'Yiklung (Hokkien)', ['fast', '1m', '9m']],
+  ['yeelinghk', 'Yeeling (Cantonese)', ['fast', '1m', '9m']],
+  ['yiklunghk', 'Yiklung (Cantonese)', ['fast', '9m']],
+];
+let voiceData = VOICE_FALLBACK;
+
+function base() { return $('baseUrl').value.replace(/\/+$/, ''); }
+function log(msg) { logEl.textContent += '\n' + msg; }
+function logSet(msg) { logEl.textContent = msg; }
+const LLM_ENDPOINTS = {
+  'llama-local': 'http://localhost:8080/v1',
+  'llama-docker': 'http://llm:8080/v1',
+  'ollama': 'http://localhost:11434/v1',
+  'openai': 'https://api.openai.com/v1',
+};
+function applyLlmEndpoint() {
+  const v = $('llmEndpoint').value;
+  const hint = $('llmBaseHint');
+  if (v === 'custom') {
+    $('llmBase').classList.remove('hidden');
+    if (hint) hint.textContent = 'Any OpenAI-compatible base URL, ending in /v1.';
+  } else {
+    $('llmBase').value = LLM_ENDPOINTS[v];
+    $('llmBase').classList.add('hidden');
+    if (hint) hint.textContent = LLM_ENDPOINTS[v];
+  }
+}
+function syncLlmEndpointFromBase() {
+  const cur = $('llmBase').value.replace(/\/+$/, '');
+  for (const [k, url] of Object.entries(LLM_ENDPOINTS)) {
+    if (url === cur) { $('llmEndpoint').value = k; applyLlmEndpoint(); return; }
+  }
+  $('llmEndpoint').value = 'custom';
+  applyLlmEndpoint();
+}
+function applyTesterEndpoint() {
+  const v = $('testerEndpoint').value;
+  const hint = $('testerHint');
+  if (v === 'custom') {
+    $('baseUrl').classList.remove('hidden');
+    if (hint) hint.textContent = 'Type the tester server URL, e.g. http://localhost:8001';
+    return;
+  }
+  $('baseUrl').classList.add('hidden');
+  $('baseUrl').value = v === 'localhost' ? 'http://localhost:8001' : ((location.protocol === 'http:' || location.protocol === 'https:') ? location.origin : 'http://localhost:8001');
+  if (hint) hint.textContent = $('baseUrl').value;
+}
+function updateLlmFieldsVisibility() {
+  const needs = $('provider').value === 'lfm' || $('provider').value === 'custom';
+  for (const id of ['llmModelWrap', 'llmEndpointWrap', 'llmKeyWrap', 'systemPromptWrap']) {
+    const el = $(id);
+    if (el) el.style.display = needs ? '' : 'none';
+  }
+}
+applyTesterEndpoint();
+applyLlmEndpoint();
+$('llmEndpoint').addEventListener('change', applyLlmEndpoint);
+$('testerEndpoint').addEventListener('change', applyTesterEndpoint);
+$('provider').addEventListener('change', updateLlmFieldsVisibility);
+$('llmBase').addEventListener('input', () => { const h = $('llmBaseHint'); if (h && $('llmEndpoint').value === 'custom') h.textContent = $('llmBase').value; });
+updateLlmFieldsVisibility();
+
+function fillVoices() {
+  const vs = $('voice'), prev = vs.value || 'yiklun';
+  vs.innerHTML = '';
+  for (const [key, name] of voiceData) {
+    const o = document.createElement('option'); o.value = key; o.textContent = name; vs.appendChild(o);
+  }
+  vs.value = voiceData.some(v => v[0] === prev) ? prev : 'yiklun';
+  fillSizes();
+}
+function fillSizes() {
+  const entry = voiceData.find(v => v[0] === $('voice').value) || voiceData[0];
+  const ss = $('size'), prev = ss.value || 'fast';
+  ss.innerHTML = '';
+  for (const s of entry[2]) {
+    const o = document.createElement('option'); o.value = s; o.textContent = s; ss.appendChild(o);
+  }
+  ss.value = entry[2].includes(prev) ? prev : entry[2][0];
+  const hint = $('voiceHint');
+  if (hint) {
+    const k = entry[0];
+    hint.textContent = (k === 'yeelian' || k === 'yiklung')
+      ? 'Hokkien only: best for Hanzi Hokkien text. Rojak replies in English or Melayu will sound wrong in this voice.'
+      : (k === 'yeelinghk' || k === 'yiklunghk')
+        ? 'Cantonese only: best for Cantonese Hanzi text.'
+        : 'Rojak voice: switches English, Melayu, Mandarin, Tamil (on Yashini/Yogeshan) and Singlish mid-sentence.';
+  }
+}
+$('voice').addEventListener('change', fillSizes);
+fillVoices();
+
+async function loadOptions() {
+  try {
+    const r = await fetch(base() + '/api/options');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (Array.isArray(d.voices) && d.voices.length) {
+      voiceData = d.voices.map(v => [v.key, v.name, v.sizes]);
+      fillVoices();
+    }
+    if (d.llm_default_base_url) { $('llmBase').value = d.llm_default_base_url; syncLlmEndpointFromBase(); }
+    if (d.llm_default_model) $('llmModel').value = d.llm_default_model;
+    logSet('Options loaded: ' + voiceData.length + ' voices. Ready.');
+  } catch (e) {
+    logSet('Options endpoint unavailable (' + e.message + '). Using built-in voice list.');
+  }
+}
+
+function setInputBlob(blob, label) {
+  inputBlob = blob;
+  if (inputUrl) URL.revokeObjectURL(inputUrl);
+  inputUrl = URL.createObjectURL(blob);
+  $('inputPlayer').src = inputUrl;
+  $('inputInfo').textContent = label + ': ' + blob.size + ' bytes';
+}
+
+async function bufferToWav16(decoded) {
+  const out = new OfflineAudioContext(1, Math.ceil(decoded.duration * 16000), 16000);
+  const src = out.createBufferSource(); src.buffer = decoded; src.connect(out.destination); src.start();
+  const rendered = await out.startRendering();
+  const ch = rendered.getChannelData(0);
+  const wav = new DataView(new ArrayBuffer(44 + ch.length * 2));
+  const wstr = (off, s) => { for (let i = 0; i < s.length; i++) wav.setUint8(off + i, s.charCodeAt(i)); };
+  wstr(0, 'RIFF'); wav.setUint32(4, 36 + ch.length * 2, true); wstr(8, 'WAVEfmt ');
+  wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+  wav.setUint32(24, 16000, true); wav.setUint32(28, 32000, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
+  wstr(36, 'data'); wav.setUint32(40, ch.length * 2, true);
+  for (let i = 0; i < ch.length; i++) wav.setInt16(44 + i * 2, Math.max(-1, Math.min(1, ch[i])) * 32767, true);
+  return new Blob([wav], { type: 'audio/wav' });
+}
+
+async function audioToWav16(blob) {
+  const buf = await blob.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const decoded = await ctx.decodeAudioData(buf.slice(0));
+    return await bufferToWav16(decoded);
+  } finally { ctx.close(); }
+}
+
+async function samplesToWav16(samples, rate) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const b = ctx.createBuffer(1, samples.length, rate);
+    b.copyToChannel(samples, 0);
+    return await bufferToWav16(b);
+  } finally { ctx.close(); }
+}
+
+async function speakText(text, voice, size, format, signalOverride) {
+  const r = await fetch(base() + '/api/speak', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, voice, size, format }),
+    signal: signalOverride !== undefined ? signalOverride : (aborter ? aborter.signal : undefined),
+  });
+  if (!r.ok) {
+    let m = 'HTTP ' + r.status;
+    try { const d = await r.json(); m += ': ' + (d.detail || JSON.stringify(d)); } catch (e) {}
+    throw new Error(m);
+  }
+  return r.blob();
+}
+
+let speakCtx = null, speakRecDest = null, currentSpeakSource = null;
+function ensureSpeakCtx() {
+  if (!speakCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    speakCtx = new AC();
+  }
+  return speakCtx;
+}
+// Created/resumed synchronously inside click handlers so later async sentence
+// playback is allowed (HTMLAudioElement.play() after awaits is what made some
+// replies show text but stay silent).
+async function unlockSpeakAudio() {
+  try {
+    const ctx = ensureSpeakCtx();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const src = ctx.createBufferSource();
+    src.buffer = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * 0.05)), ctx.sampleRate);
+    src.connect(ctx.destination);
+    src.start();
+  } catch (e) { /* best effort */ }
+}
+function stopCurrentSpeakSource() {
+  if (currentSpeakSource) {
+    try { currentSpeakSource.stop(); } catch (e) {}
+    currentSpeakSource = null;
+  }
+}
+async function prepareAudioBuffer(blob) {
+  try {
+    const ctx = ensureSpeakCtx();
+    if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
+    const raw = await blob.arrayBuffer();
+    return await ctx.decodeAudioData(raw.slice(0));
+  } catch (e) { return null; }
+}
+function playAudioBuffer(audio) {
+  const ctx = ensureSpeakCtx();
+  return new Promise((resolve) => {
+    const src = ctx.createBufferSource();
+    src.buffer = audio;
+    const gain = ctx.createGain();
+    const t0 = ctx.currentTime;
+    const fade = Math.min(0.005, audio.duration / 4);
+    gain.gain.setValueAtTime(0, t0);
+    gain.gain.linearRampToValueAtTime(1, t0 + fade);
+    gain.gain.setValueAtTime(1, Math.max(t0 + fade, t0 + audio.duration - fade));
+    gain.gain.linearRampToValueAtTime(0, t0 + audio.duration);
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    if (recorder && recorder.state === 'recording' && speakRecDest) gain.connect(speakRecDest);
+    currentSpeakSource = src;
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      if (currentSpeakSource === src) currentSpeakSource = null;
+      if (livePlayerWaiter === done) livePlayerWaiter = null;
+      resolve();
+    };
+    livePlayerWaiter = done;
+    src.onended = done;
+    setTimeout(done, Math.ceil(audio.duration * 1000) + 5000);
+    src.start();
+  });
+}
+async function playAudioBlob(blob) {
+  const audio = await prepareAudioBuffer(blob);
+  if (!audio) throw new Error('audio decode failed');
+  return playAudioBuffer(audio);
+}
+async function startPlaybackRecording() {
+  try {
+    const ctx = ensureSpeakCtx(); await ctx.resume();
+    if (!speakRecDest) speakRecDest = ctx.createMediaStreamDestination();
+    recChunks = [];
+    recorder = new MediaRecorder(speakRecDest.stream);
+    recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+    recorder.onstop = () => {
+      const blob = new Blob(recChunks, { type: recorder.mimeType || 'audio/webm' });
+      const url = URL.createObjectURL(blob);
+      $('recPlayer').src = url;
+      const dl = $('recDownload'); dl.href = url; dl.classList.remove('hidden');
+      log('Playback recording ready: ' + blob.size + ' bytes.');
+      recorder = null;
+    };
+    recorder.start();
+    return true;
+  } catch (e) { log('Playback recording failed: ' + e.message); return false; }
+}
+$('player').addEventListener('ended', () => {
+  if (playlistActive) return;
+  if (recorder && recorder.state !== 'inactive') recorder.stop();
+  if (!liveActive) setAvatarState('idle');
+});
+$('player').addEventListener('loadedmetadata', () => {
+  $('audioInfo').textContent = 'Duration ' + $('player').duration.toFixed(2) + ' s';
+});
+
+async function playKuih(text) {
+  const voice = $('voice').value, size = $('size').value, format = $('format').value;
+  log('TTS: ' + voice + '-' + size + ' speaking: ' + text.slice(0, 80));
+  const blob = await speakText(text, voice, size, format);
+  const url = URL.createObjectURL(blob);
+  const dl = $('downloadLink');
+  dl.href = url; dl.download = 'kuih-speech.' + (format === 'pcm' ? 'pcm' : format); dl.classList.remove('hidden');
+  $('audioInfo').textContent = blob.size + ' bytes generated.';
+  if (format === 'pcm') { log('PCM cannot play in the browser. Use Download audio.'); return; }
+  $('player').src = url;
+  setAvatarState('talking');
+  unlockSpeakAudio();
+  if ($('recordPlayback').checked) await startPlaybackRecording();
+  try {
+    await playAudioBlob(blob);
+    log('Playing Kuih audio...');
+  } catch (e) {
+    try { await $('player').play(); log('Playing Kuih audio...'); }
+    catch (e2) { log('Generated. Press play on the audio player (autoplay was blocked).'); }
+  } finally {
+    if (recorder && recorder.state === 'recording') recorder.stop();
+    if (!liveActive) setAvatarState('idle');
+  }
+}
+
+async function transcribe() {
+  if (!inputBlob) { log('STT: no input audio yet. Record, upload, or use generated test audio.'); return ''; }
+  log('STT: converting input audio to 16 kHz WAV...');
+  let wav;
+  try { wav = await audioToWav16(inputBlob); }
+  catch (e) { wav = inputBlob; log('Browser decode failed (' + e.message + '), sending original file.'); }
+  const fd = new FormData();
+  fd.append('file', wav, 'input.wav');
+  fd.append('engine', $('engine').value);
+  log('STT: sending to Malaysian ASR ' + $('engine').value + '...');
+  const r = await fetch(base() + '/api/transcribe', { method: 'POST', body: fd, signal: aborter ? aborter.signal : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('transcribe HTTP ' + r.status + ': ' + (d.detail || JSON.stringify(d)));
+  $('transcript').value = d.text;
+  log('STT heard (' + d.engine + '): ' + d.text);
+  return d.text;
+}
+
+async function chat(text) {
+  const payload = {
+    text, provider: $('provider').value,
+    model: $('llmModel').value, base_url: $('llmBase').value,
+    api_key: $('llmKey').value || undefined,
+  };
+  const sp = $('systemPrompt') ? $('systemPrompt').value.trim() : '';
+  if (sp) payload.system_prompt = sp;
+  if (typeof convoHistory !== 'undefined' && convoHistory.length) payload.history = convoHistory.slice(-6);
+  log('LLM: asking ' + payload.provider + ' (' + payload.model + ')...');
+  let r;
+  try {
+    r = await fetch(base() + '/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
+    });
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    await new Promise((res) => setTimeout(res, 1000));
+    r = await fetch(base() + '/api/chat', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
+    });
+  }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('chat HTTP ' + r.status + ': ' + (d.detail || JSON.stringify(d)));
+  $('reply').value = d.reply;
+  if (d.fallback) log('LLM unreachable (' + String(d.llm_error || '').slice(0, 160) + '). Friendly fallback used.');
+  log('LLM replied: ' + d.reply.slice(0, 120));
+  return d.reply;
+}
+
+async function streamChat(text, onToken) {
+  const payload = {
+    text, provider: $('provider').value,
+    model: $('llmModel').value, base_url: $('llmBase').value,
+    api_key: $('llmKey').value || undefined,
+  };
+  const sp = $('systemPrompt') ? $('systemPrompt').value.trim() : '';
+  if (sp) payload.system_prompt = sp;
+  if (typeof convoHistory !== 'undefined' && convoHistory.length) payload.history = convoHistory.slice(-6);
+  const r = await fetch(base() + '/api/chat/stream', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload), signal: aborter ? aborter.signal : undefined,
+  });
+  if (!r.ok) throw new Error('chat stream HTTP ' + r.status);
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', full = '', doneData = null;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let idx;
+    while ((idx = buf.indexOf('\n\n')) >= 0) {
+      const evt = buf.slice(0, idx); buf = buf.slice(idx + 2);
+      for (const line of evt.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        const d = JSON.parse(line.slice(5).trim());
+        if (d.type === 'token') { full += d.text; onToken(d.text, full); }
+        else if (d.type === 'done') doneData = d;
+      }
+    }
+  }
+  return { reply: (doneData && doneData.reply) || full, fallback: !!(doneData && doneData.fallback), llm_error: (doneData && doneData.llm_error) || '' };
+}
+
+function splitSentences(buffer, flush) {
+  const parts = [];
+  const re = /[^.!?。！？]+[.!?。！？]+["']?\s*/g;
+  let m, last = 0;
+  while ((m = re.exec(buffer)) !== null) {
+    const s = m[0].trim();
+    if (s) parts.push(s);
+    last = re.lastIndex;
+  }
+  let remain = buffer.slice(last);
+  if (flush && remain.trim()) { parts.push(remain.trim()); remain = ''; }
+  return { sentences: parts, remain };
+}
+
+// LLM tokens stream in faster than sentences end: if a long clause has no
+// terminator yet, release it at a comma/space boundary so TTS+audio start
+// while the LLM is still writing the rest.
+function takeLongClause(buffer) {
+  if (String(buffer || '').trim().length < 24) return null;
+  const cut = Math.max(buffer.lastIndexOf(', '), buffer.lastIndexOf('，'), buffer.lastIndexOf(' — '));
+  if (cut <= 12) return null;
+  const piece = buffer.slice(0, cut + 1).trim();
+  if (!piece) return null;
+  return { piece, remain: buffer.slice(cut + 1).trimStart() };
+}
+// Backchannel filler (currently OFF via FILLER_ENABLED below) played while
+// the LLM/TTS is still loading a reply, so a
+// thinking pause sounds like a person acknowledging you instead of dead air.
+// Variants are simple short acknowledgements ("Um, got it."). All variants
+// are pre-synthesized
+// sequentially in the background at live start (per voice+size); each turn
+// rotates to the next variant, and a filler is only played if the first real
+// sentence is not ready within ~350 ms (ready audio cancels it instantly).
+const FILLER_ENABLED = false;
+const FILLER_VARIANTS = [
+  'Um, got it.',
+  'Got it.',
+  'Hmm, got it.',
+  'Okay, got it.',
+  'Ah, got it.',
+  'Um, okay got it.',
+  'Got it lah.',
+  'Hmm, okay got it.',
+  'Yep, got it.',
+];
+let fillerCache = { key: null, blobs: [], promises: [], controller: null, voice: null, size: null };
+let fillerIndex = 0;
+function fillerKey() { return $('voice').value + '|' + $('size').value; }
+function ensureFillerClip(i) {
+  const key = fillerKey();
+  if (fillerCache.key !== key) {
+    fillerCache = {
+      key, voice: $('voice').value, size: $('size').value,
+      blobs: FILLER_VARIANTS.map(() => null),
+      promises: FILLER_VARIANTS.map(() => null),
+      controller: new AbortController(),
+    };
+  }
+  if (fillerCache.blobs[i] || fillerCache.promises[i]) return fillerCache.promises[i];
+  const p = speakText(FILLER_VARIANTS[i], fillerCache.voice, fillerCache.size, 'wav', fillerCache.controller.signal)
+    .then((b) => { if (fillerCache.key === key) fillerCache.blobs[i] = b; return b; })
+    .catch(() => { if (fillerCache.key === key) fillerCache.promises[i] = null; return null; });
+  fillerCache.promises[i] = p;
+  return p;
+}
+// Only the first two variants are synthesized up front: synthesizing all 9 at
+// live start competes with the LLM/TTS for CPU and makes early turns slow.
+// Remaining variants are synthesized lazily, one ahead of rotation.
+function prefetchFillerClips() {
+  if (!FILLER_ENABLED) return Promise.resolve(fillerCache.blobs);
+  const p0 = ensureFillerClip(0);
+  ensureFillerClip(1);
+  return p0;
+}
+async function getFillerBlob(timeoutMs) {
+  if (!FILLER_ENABLED) return null;
+  prefetchFillerClips();
+  const findReady = () => {
+    for (let k = 0; k < FILLER_VARIANTS.length; k++) {
+      const idx = (fillerIndex + k) % FILLER_VARIANTS.length;
+      if (fillerCache.blobs[idx]) {
+        fillerIndex = idx + 1;
+        ensureFillerClip(fillerIndex % FILLER_VARIANTS.length);
+        return fillerCache.blobs[idx];
+      }
+    }
+    return null;
+  };
+  let b = findReady();
+  if (b) return b;
+  ensureFillerClip(fillerIndex % FILLER_VARIANTS.length);
+  await new Promise((r) => setTimeout(r, timeoutMs));
+  return findReady();
+}
+window.__streamHelpersForTest = {
+  splitSentences, takeLongClause, getFillerBlob,
+  prefetchFillerClip: prefetchFillerClips, prefetchFillerClips,
+  fillerSizesForTest: () => fillerCache.blobs.map((b) => (b ? b.size : 0)),
+};
+
+async function chatAndSpeakStreaming(heard, bubbleEl) {
+  aborter = new AbortController();
+  const queue = [];
+  let sentencesQueued = 0;
+  let notify = null, streamDone = false, buffer = '', fullReply = '', firstSentenceReady = false;
+  const tStreamStart = performance.now();
+  let loggedFirstToken = false, loggedFirstAudio = false;
+  const wake = () => { if (notify) { const n = notify; notify = null; n(); } };
+  const nextSentence = async () => {
+    while (!queue.length && !streamDone) await new Promise((res) => { notify = res; });
+    return queue.shift();
+  };
+  const producer = (async () => {
+    try {
+      const res = await streamChat(heard, (delta, acc) => {
+        if (!loggedFirstToken) { loggedFirstToken = true; log('Streaming: LLM first tokens in ' + Math.round(performance.now() - tStreamStart) + ' ms'); }
+        fullReply = acc;
+        $('reply').value = acc;
+        if (bubbleEl) bubbleEl.textContent = (bubbleEl.dataset.prefix || '') + acc;
+        const split = splitSentences(buffer + delta, false);
+        buffer = split.remain;
+        for (const s of split.sentences) { queue.push(s); sentencesQueued++; wake(); }
+        const clause = takeLongClause(buffer);
+        if (clause) { buffer = clause.remain; queue.push(clause.piece); sentencesQueued++; wake(); }
+        if (queue.length) firstSentenceReady = true;
+      });
+      const fin = splitSentences(buffer, true);
+      for (const s of fin.sentences) queue.push(s);
+      if (queue.length) firstSentenceReady = true;
+      if (res.fallback) log('LLM unreachable (' + String(res.llm_error || '').slice(0, 160) + '). Friendly fallback used.');
+      return res;
+    } finally {
+      streamDone = true;
+      wake();
+    }
+  })();
+  playlistActive = true;
+  try {
+    if ($('recordPlayback').checked) await startPlaybackRecording();
+    // Prepare the first real sentence (LLM sentence + TTS) concurrently with
+    // any filler backchannel, so ready real audio cancels the filler at once
+    // instead of waiting for a filler sentence to finish.
+    let firstPrepReady = false, firstPrepDone = null, firstPrepError = null;
+    const firstPrepPromise = (async () => {
+      const s = await nextSentence();
+      if (!s) return null;
+      const b = await speakText(s, $('voice').value, $('size').value, $('format').value);
+      const a = await prepareAudioBuffer(b);
+      return { sentence: s, blob: b, audio: a };
+    })().then((v) => { firstPrepDone = v; firstPrepReady = true; return v; })
+      .catch((e) => { firstPrepError = e; firstPrepReady = true; return null; });
+    if ($('format').value !== 'pcm') {
+      const fb = await getFillerBlob(150);
+      if (fb && !firstPrepReady && !firstSentenceReady && !(aborter && aborter.signal.aborted)) {
+        log('Live: filler backchannel while thinking…');
+        setAvatarState('talking');
+        liveBotSpeaking = true;
+        const fillerPlay = playAudioBlob(fb).catch(() => {});
+        const winner = await Promise.race([
+          fillerPlay.then(() => 'filler'),
+          firstPrepPromise.then(() => 'real'),
+        ]);
+        if (winner === 'real') {
+          stopCurrentSpeakSource();
+          await fillerPlay;
+          log('Live: real reply ready, backchannel cancelled.');
+        }
+        liveBotSpeaking = false;
+      }
+    }
+    if (!firstPrepReady) await firstPrepPromise;
+    let prefetch = null;
+    if (firstPrepDone) {
+      prefetch = { sentence: firstPrepDone.sentence, promise: Promise.resolve(firstPrepDone) };
+    } else if (firstPrepError && !(aborter && aborter.signal.aborted)) {
+      log('TTS failed for the first sentence (' + firstPrepError.message + '), continuing with the next one.');
+    }
+    while (true) {
+      let sentence, blob, audio = null;
+      try {
+        if (prefetch) {
+          const item = await prefetch.promise;
+          prefetch = null;
+          if (!item) continue;
+          sentence = item.sentence;
+          blob = item.blob;
+          audio = item.audio || null;
+        } else {
+          sentence = await nextSentence();
+          if (!sentence) break;
+          blob = await speakText(sentence, $('voice').value, $('size').value, $('format').value);
+          audio = await prepareAudioBuffer(blob);
+        }
+      } catch (e) {
+        if (aborter && aborter.signal.aborted) break;
+        // One failed sentence (e.g. a prefetched TTS error) must not silence
+        // the whole reply: the text bubble keeps streaming regardless.
+        log('TTS failed for a sentence (' + e.message + '), continuing with the next one.');
+        continue;
+      }
+      if (!blob) continue;
+      if (queue.length && !prefetch) {
+        const ns = queue.shift();
+        const p = speakText(ns, $('voice').value, $('size').value, $('format').value)
+          .then(async (b) => ({ sentence: ns, blob: b, audio: await prepareAudioBuffer(b) }))
+          .catch((e) => { log('Prefetch TTS failed (' + e.message + '), that sentence will be skipped.'); return null; });
+        prefetch = { sentence: ns, promise: p };
+      }
+      if ($('format').value === 'pcm') { log('PCM streaming playback skipped (download only).'); break; }
+      const url = URL.createObjectURL(blob);
+      const dl = $('downloadLink');
+      dl.href = url; dl.download = 'kuih-speech.' + $('format').value; dl.classList.remove('hidden');
+      $('player').src = url;
+      setAvatarState('talking');
+      liveBotSpeaking = true;
+      if (!loggedFirstAudio) { loggedFirstAudio = true; log('Streaming: first audio playing after ' + Math.round(performance.now() - tStreamStart) + ' ms'); }
+      try {
+        if (audio) await playAudioBuffer(audio);
+        else await playAudioBlob(blob);
+      } catch (e) {
+        try {
+          await $('player').play();
+          await new Promise((res) => {
+            const done = () => { if (livePlayerWaiter === done) livePlayerWaiter = null; res(); };
+            livePlayerWaiter = done;
+            $('player').addEventListener('ended', done, { once: true });
+            setTimeout(done, 20000);
+          });
+        } catch (e2) {
+          liveBotSpeaking = false;
+          log('Audio playback failed (' + e2.message + '); the reply text is shown, press play on the audio player.');
+          break;
+        }
+      }
+      liveBotSpeaking = false;
+      if (aborter && aborter.signal.aborted) break;
+    }
+  } finally {
+    playlistActive = false;
+    liveBotSpeaking = false;
+    setAvatarState(liveActive ? 'listening' : 'idle');
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+  let res;
+  try {
+    res = await producer;
+  } catch (e) {
+    if (e && e.name === 'AbortError') { log('Live: bot reply interrupted by you.'); return fullReply || ''; }
+    throw e;
+  }
+  return res.reply || fullReply;
+}
+
+async function runCascade() {
+  aborter = new AbortController();
+  logSet('Cascade started (mode: ' + $('mode').value + ')');
+  try {
+    if ($('mode').value === 'tts') {
+      await playKuih($('text').value);
+    } else {
+      if (!inputBlob) {
+        log('No input audio. Generating test clip with Kuih first...');
+        const blob = await speakText($('text').value, $('voice').value, $('size').value, 'wav');
+        setInputBlob(blob, 'Generated test audio');
+        $('inputPlayer').src = URL.createObjectURL(blob);
+      }
+      const heard = await transcribe();
+      if ($('mode').value === 'full' && heard) {
+        await chatAndSpeakStreaming(heard, null);
+      }
+    }
+    log('Cascade done.');
+  } catch (e) {
+    if (e.name === 'AbortError') log('Stopped by user.');
+    else log('Error: ' + e.message);
+  } finally {
+  }
+}
+$('transcribeBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await transcribe(); } catch (e) { log('Error: ' + e.message); } });
+$('chatBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await chat($('transcript').value || $('text').value); } catch (e) { log('Error: ' + e.message); } });
+$('speakBtn').addEventListener('click', async () => { aborter = new AbortController(); try { await playKuih($('reply').value || $('text').value); } catch (e) { log('Error: ' + e.message); } });
+$('testClipBtn').addEventListener('click', async () => {
+  try {
+    log('Generating test clip with Kuih...');
+    const blob = await speakText($('text').value, $('voice').value, $('size').value, 'wav');
+    setInputBlob(blob, 'Generated test audio');
+    log('Test clip ready (' + blob.size + ' bytes). Press Transcribe input audio.');
+  } catch (e) { log('Error: ' + e.message); }
+});
+$('fileInput').addEventListener('change', () => {
+  const f = $('fileInput').files[0];
+  if (f) { setInputBlob(f, 'Uploaded ' + f.name); log('Uploaded audio ready for transcription.'); }
+});
+$('micBtn').addEventListener('click', async () => {
+  if (micRecorder && micRecorder.state === 'recording') { micRecorder.stop(); return; }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) { log('Microphone failed: ' + e.message); return; }
+  micChunks = [];
+  micRecorder = new MediaRecorder(micStream);
+  micRecorder.ondataavailable = (e) => { if (e.data.size) micChunks.push(e.data); };
+  micRecorder.onstop = () => {
+    micStream.getTracks().forEach(t => t.stop());
+    const blob = new Blob(micChunks, { type: micRecorder.mimeType || 'audio/webm' });
+    setInputBlob(blob, 'Microphone recording');
+    $('micBtn').textContent = 'Record microphone';
+    log('Microphone recording ready. Press Transcribe input audio.');
+    micRecorder = null;
+  };
+  micRecorder.start();
+  $('micBtn').textContent = 'Stop recording';
+  log('Recording microphone... click Stop recording when done.');
+});
+
+// ---- Live conversation: continuous VAD-segmented turns through the same hops ----
+let liveActive = false, liveBusy = false, liveStream = null, liveCtx = null, liveAnalyser = null;
+let convoHistory = [];
+let liveWarming = false;
+let liveRecorder = null, liveChunks = [], liveTimer = null, liveRecording = false;
+let liveLastLoud = 0, liveStartedAt = 0, liveNoise = 0.005;
+let liveInterimBusy = false, liveInterimTimer = 0, liveGen = 0;
+let liveLoudMs = 0, liveCooldownUntil = 0, liveDiscard = false;
+// Pipecat-inspired turn gating (pipecat.audio.vad.vad_analyzer.VADParams +
+// turns.user_start.MinWordsUserTurnStartStrategy + SpeechTimeout stop 0.6s):
+// start needs 0.2s sustained loud; interrupting the bot needs 0.35s loud AND
+// at least 2 real (non-filler) words from interim transcription.
+const VAD_START_SECS = 0.2, VAD_STOP_SECS = 0.75, INTERRUPT_LOUD_SECS = 0.35, INTERRUPT_MIN_WORDS = 2;
+let liveBotSpeaking = false, liveInterruptCandidate = false, liveInterruptLoudMs = 0, liveInterruptQuietMs = 0;
+let liveInterimText = '', livePendingWav = null, livePlayerWaiter = null, liveStartCandMs = 0;
+const FILLER_WORDS = new Set(['uh', 'uhm', 'um', 'umm', 'hmm', 'hm', 'ah', 'eh', 'er', 'err', 'mhm', 'mm', 'uh-huh', 'yeah', 'yep', 'yup', 'haha']);
+function spokenTokens(text) {
+  const clean = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return clean ? clean.split(' ') : [];
+}
+function lexicalWordCount(text) {
+  let n = 0;
+  for (const tok of spokenTokens(text)) {
+    const han = (tok.match(/[一-鿿㐀-䶿]/g) || []).length;
+    if (han) n += han;
+    else if (!FILLER_WORDS.has(tok)) n += 1;
+  }
+  return n;
+}
+function isFillerOnly(text) {
+  return spokenTokens(text).length > 0 && lexicalWordCount(text) === 0;
+}
+function stripFillers(text) {
+  const parts = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const kept = parts.filter((p) => {
+    const key = p.toLowerCase().replace(/[^\p{L}\p{N}-]/gu, '');
+    return key && !FILLER_WORDS.has(key);
+  });
+  return kept.join(' ');
+}
+function interruptGate({ loudMs = 0, interimText = '' } = {}) {
+  const loudSecs = loudMs / 1000;
+  if (loudSecs < INTERRUPT_LOUD_SECS) return { interrupt: false, reason: 'too-brief' };
+  if (lexicalWordCount(interimText) >= INTERRUPT_MIN_WORDS) return { interrupt: true, reason: 'min-words' };
+  if (!String(interimText || '').trim() && loudSecs >= 0.6) return { interrupt: true, reason: 'loud-no-interim' };
+  if (loudSecs >= 1.2 && !isFillerOnly(interimText)) return { interrupt: true, reason: 'loud-sustained' };
+  return { interrupt: false, reason: String(interimText || '').trim() ? 'filler-or-too-few-words' : 'awaiting-interim' };
+}
+window.__vadHelpersForTest = { lexicalWordCount, isFillerOnly, stripFillers, interruptGate, VAD_START_SECS, VAD_STOP_SECS, INTERRUPT_MIN_WORDS };
+
+function setAvatarState(state) {
+  const el = $('kuihAvatar');
+  if (!el) return;
+  el.classList.remove('state-idle', 'state-listening', 'state-talking');
+  el.classList.add('state-' + state);
+}
+
+function setLiveStatus(t) {
+  const el = $('liveStatus');
+  if (el) el.textContent = t;
+  if (t.startsWith('Kuih is speaking') || t.startsWith('Playing')) setAvatarState('talking');
+  else if (t.startsWith('Listening') || t.startsWith('Hearing') || t.startsWith('Transcribing') || t.startsWith('Thinking') || t.startsWith('Live transcript') || t.startsWith('Interrupting')) setAvatarState('listening');
+  else if (t.startsWith('Stopped') || t.startsWith('Mic idle')) setAvatarState('idle');
+}
+
+function liveBubble(kind, text) {
+  const d = document.createElement('div');
+  d.className = kind === 'user' ? 'live-user' : 'live-bot';
+  const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  d.dataset.prefix = (kind === 'user' ? 'You' : 'Kuih bot') + ' · ' + t + '\n';
+  d.textContent = d.dataset.prefix + text;
+  const box = $('liveLog');
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+  return d;
+}
+
+async function processSegmentWav(wav) {
+  if (liveBusy) { livePendingWav = wav; log('Live: segment queued behind the current turn.'); return; }
+  liveBusy = true;
+  setLiveStatus('Transcribing your speech...');
+  try {
+    const fd = new FormData();
+    fd.append('file', wav, 'segment.wav');
+    fd.append('engine', $('engine').value);
+    const r = await fetch(base() + '/api/transcribe', { method: 'POST', body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('transcribe HTTP ' + r.status + ': ' + (d.detail || JSON.stringify(d)));
+    const heardRaw = (d.text || '').trim();
+    if (!heardRaw) {
+      liveNoise = Math.min(0.02, liveNoise * 1.5 + 0.002);
+      liveCooldownUntil = performance.now() + 1500;
+      log('Live: empty transcription, listening again.');
+      return;
+    }
+    if (isFillerOnly(heardRaw)) {
+      log('Live: filler/backchannel only ("' + heardRaw + '") ignored, listening again.');
+      return;
+    }
+    const heard = stripFillers(heardRaw) || heardRaw;
+    liveBubble('user', heardRaw);
+    $('transcript').value = heardRaw;
+    log('Live STT (' + d.engine + '): ' + heardRaw);
+    if (heard !== heardRaw) log('Live: fillers stripped for the LLM: ' + heard);
+    setLiveStatus('Thinking and speaking (streaming)...');
+    const botEl = liveBubble('bot', '');
+    const reply = await chatAndSpeakStreaming(heard, botEl);
+    if (!reply) return;
+    convoHistory.push({ role: 'user', content: heard }, { role: 'assistant', content: reply });
+    convoHistory = convoHistory.slice(-6);
+    log('Live: reply played. Listening again...');
+  } catch (e) {
+    if (e && e.name === 'AbortError') log('Live: bot reply interrupted. Listening to you...');
+    else log('Live error: ' + e.message);
+  } finally {
+    liveBusy = false;
+    if (livePendingWav && liveActive) {
+      const pending = livePendingWav;
+      livePendingWav = null;
+      processSegmentWav(pending);
+    } else if (liveActive) {
+      liveCooldownUntil = performance.now() + 1000;
+      setLiveStatus('Listening... speak now');
+    }
+  }
+}
+async function processSegment(blob) {
+  let wav;
+  try { wav = await audioToWav16(blob); } catch (e) { wav = blob; }
+  return processSegmentWav(wav);
+}
+window.__processSegmentForTest = processSegment;
+
+async function liveInterimTranscribe(gen) {
+  if (liveInterimBusy || !(livePcm.length || liveChunks.length)) return;
+  liveInterimBusy = true;
+  try {
+    let wav;
+    if (livePcm.length && liveCtx) {
+      const total = livePcm.reduce((a, c) => a + c.length, 0);
+      const merged = new Float32Array(total);
+      let off = 0;
+      for (const c of livePcm) { merged.set(c, off); off += c.length; }
+      wav = await samplesToWav16(merged, liveCtx.sampleRate);
+    } else {
+      wav = await audioToWav16(new Blob(liveChunks));
+    }
+    const fd = new FormData();
+    fd.append('file', wav, 'segment.wav');
+    fd.append('engine', $('engine').value);
+    const r = await fetch(base() + '/api/transcribe', { method: 'POST', body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (gen !== liveGen || !liveActive) return;
+    if (r.ok && d.text) {
+      liveInterimText = d.text;
+      setLiveStatus('Live transcript: ' + d.text);
+    }
+  } catch (e) { /* interim partials are best-effort */ }
+  finally { liveInterimBusy = false; }
+}
+
+function finishLiveSegment() {
+  if (!liveRecording) return;
+  liveRecording = false;
+  if (liveDiscard) {
+    liveDiscard = false;
+    livePcm = [];
+    liveCooldownUntil = performance.now() + 1500;
+    return;
+  }
+  if (!liveActive) { livePcm = []; return; }
+  const total = livePcm.reduce((a, c) => a + c.length, 0);
+  const merged = new Float32Array(total);
+  let off = 0;
+  for (const c of livePcm) { merged.set(c, off); off += c.length; }
+  livePcm = [];
+  if (merged.length) {
+    samplesToWav16(merged, liveCtx.sampleRate)
+      .then((wav) => processSegmentWav(wav))
+      .catch((e) => log('Live encode error: ' + e.message));
+  }
+}
+
+function confirmInterrupt(now, reason) {
+  liveInterruptCandidate = false;
+  liveRecording = true;
+  liveStartedAt = now - liveInterruptLoudMs;
+  liveLastLoud = now;
+  liveLoudMs = liveInterruptLoudMs;
+  liveInterruptLoudMs = 0;
+  liveInterruptQuietMs = 0;
+  liveInterimTimer = now;
+  liveDiscard = false;
+  log('Live: you interrupted the bot (' + reason + '). Listening to you...');
+  setLiveStatus('Interrupting — hearing you, keep talking');
+  if (playlistActive) {
+    if (aborter) aborter.abort();
+    stopCurrentSpeakSource();
+    $('player').pause();
+    if (livePlayerWaiter) { const w = livePlayerWaiter; livePlayerWaiter = null; w(); }
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+  liveBotSpeaking = false;
+}
+window.__liveInterruptForTest = {
+  confirmInterrupt,
+  getState: () => ({ botSpeaking: liveBotSpeaking, candidate: liveInterruptCandidate, recording: liveRecording, playlistActive }),
+};
+
+function liveTick() {
+  if (!liveActive || !liveAnalyser) return;
+  if (liveCtx && liveCtx.state === 'suspended') liveCtx.resume();
+  const data = new Float32Array(liveAnalyser.fftSize);
+  liveAnalyser.getFloatTimeDomainData(data);
+  let sum = 0;
+  for (const v of data) sum += v * v;
+  const rms = Math.sqrt(sum / data.length);
+  const meter = $('liveLevel');
+  if (meter) meter.style.width = Math.min(100, rms * 400) + '%';
+  const now = performance.now();
+  const botSpeaking = playlistActive || liveBotSpeaking;
+  if (!liveRecording && !liveBusy && !botSpeaking) {
+    liveNoise = Math.min(0.02, Math.max(0.003, liveNoise * 0.98 + rms * 0.02));
+  }
+  const startThreshold = Math.max(0.010, Math.min(0.025, liveNoise * 3));
+  const stopThreshold = Math.max(0.008, Math.min(0.018, liveNoise * 2));
+  const interruptThreshold = Math.max(startThreshold * 1.25, 0.014);
+
+  if (liveRecording) {
+    if (rms > stopThreshold) { liveLastLoud = now; liveLoudMs += 50; }
+    if (now - liveInterimTimer > 800 && !liveInterimBusy) {
+      liveInterimTimer = now;
+      liveInterimTranscribe(liveGen);
+    }
+    if (now - liveLastLoud > VAD_STOP_SECS * 1000 && now - liveStartedAt > 400) {
+      if (liveLoudMs < 150) liveDiscard = true;
+      finishLiveSegment();
+    }
+    return;
+  }
+
+  // Bot is busy/speaking: candidate capture for interruption. Audio is kept
+  // (pre-roll + candidate PCM) but nothing interrupts until the Pipecat-style
+  // gate passes: sustained loud AND >= INTERRUPT_MIN_WORDS real words from
+  // interim STT, so echo, coughs and "uhm/mhm" backchannels never cut in.
+  if (botSpeaking || liveBusy) {
+    if (rms > interruptThreshold) {
+      if (!liveInterruptCandidate) {
+        liveInterruptCandidate = true;
+        liveInterruptLoudMs = 0;
+        liveInterruptQuietMs = 0;
+        liveGen++;
+        liveInterimText = '';
+        livePcm = livePreRoll.slice();
+        liveInterimTimer = now;
+        setLiveStatus('Hearing you... keep talking');
+      }
+      liveInterruptLoudMs += 50;
+      liveInterruptQuietMs = 0;
+      liveLastLoud = now;
+      if (liveInterruptLoudMs >= 200 && now - liveInterimTimer > 300 && !liveInterimBusy) {
+        liveInterimTimer = now;
+        liveInterimTranscribe(liveGen);
+      }
+      const gate = interruptGate({ loudMs: liveInterruptLoudMs, interimText: liveInterimText });
+      if (gate.interrupt) confirmInterrupt(now, gate.reason);
+    } else if (liveInterruptCandidate) {
+      liveInterruptQuietMs += 50;
+      // Give a late interim transcript a chance to confirm the interrupt
+      // before discarding the candidate audio.
+      const lateGate = interruptGate({ loudMs: liveInterruptLoudMs, interimText: liveInterimText });
+      if (lateGate.interrupt) {
+        confirmInterrupt(now, lateGate.reason);
+      } else if (liveInterruptQuietMs >= 700) {
+        log('Live: brief sound while the bot was busy ignored (backchannel/echo gate).');
+        liveInterruptCandidate = false;
+        liveInterruptLoudMs = 0;
+        livePcm = [];
+      }
+    }
+    return;
+  }
+
+  // Idle listening: Pipecat VAD start_secs hysteresis (0.2s sustained loud),
+  // so clicks and pops do not open a turn. Pre-roll keeps the first word.
+  if (rms > startThreshold) {
+    liveStartCandMs += 50;
+    if (liveStartCandMs >= VAD_START_SECS * 1000 && now > liveCooldownUntil) {
+      livePcm = livePreRoll.slice();
+      liveRecording = true;
+      liveGen++;
+      liveInterimText = '';
+      liveStartedAt = now - liveStartCandMs;
+      liveLastLoud = now;
+      liveInterimTimer = now;
+      liveLoudMs = liveStartCandMs;
+      liveDiscard = false;
+      liveStartCandMs = 0;
+      log('Live: hearing you...');
+      setLiveStatus('Hearing you... keep talking, pause when done');
+    }
+  } else {
+    liveStartCandMs = 0;
+  }
+}
+
+async function warmupModels() {
+  const payload = {
+    engine: $('engine').value, voice: $('voice').value, size: $('size').value,
+    provider: $('provider').value, model: $('llmModel').value, base_url: $('llmBase').value,
+  };
+  const r = await fetch(base() + '/api/warmup', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!r.ok) throw new Error('warmup HTTP ' + r.status);
+  return r.json();
+}
+
+function setLiveLoading(show, text) {
+  const el = $('liveLoading');
+  if (!el) return;
+  el.classList.toggle('hidden', !show);
+  if (text) $('liveLoadingText').textContent = text;
+}
+
+async function startLive() {
+  if (liveActive || liveWarming) return;
+  unlockSpeakAudio();
+  liveWarming = true;
+  const btn = $('liveBtn');
+  const origBtnText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Loading models…';
+  setLiveLoading(true, 'Loading models… (Kuih voice + Malaysian STT)');
+  setLiveStatus('Loading models…');
+  log('Live: loading models first (Kuih ' + $('voice').value + '-' + $('size').value + ', Malaysian ASR ' + $('engine').value + ')…');
+  try {
+    const w = await warmupModels();
+    const parts = [];
+    if (w.stt_ms !== undefined) parts.push('STT ' + w.stt_ms + ' ms');
+    if (w.tts_ms !== undefined) parts.push('TTS ' + w.tts_ms + ' ms');
+    if (w.llm_ms !== undefined) parts.push('LLM ' + w.llm_ms + ' ms');
+    else if (w.llm) parts.push('LLM ' + w.llm);
+    log('Live: models ready' + (parts.length ? ' (' + parts.join(', ') + ')' : '') + '.');
+    if (w.stt_error || w.tts_error) log('Live: warmup warning: ' + (w.stt_error || '') + (w.tts_error || ''));
+    if (w.llm_error) log('Live: LLM endpoint unreachable (' + w.llm_error + ') — friendly fallback will cover replies.');
+  } catch (e) {
+    log('Live: model warmup failed (' + e.message + '), continuing — first turn may be slow.');
+  }
+  setLiveLoading(true, 'Models ready — starting microphone…');
+  try {
+    liveStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+    });
+  } catch (e) {
+    log('Microphone failed: ' + e.message);
+    setLiveLoading(false);
+    btn.disabled = false;
+    btn.textContent = origBtnText;
+    liveWarming = false;
+    setLiveStatus('Mic idle.');
+    return;
+  }
+  liveCtx = new (window.AudioContext || window.webkitAudioContext)();
+  await liveCtx.resume();
+  const src = liveCtx.createMediaStreamSource(liveStream);
+  liveAnalyser = liveCtx.createAnalyser();
+  liveAnalyser.fftSize = 512;
+  src.connect(liveAnalyser);
+  livePreRoll = []; livePreRollSamples = 0; livePcm = [];
+  const proc = liveCtx.createScriptProcessor(4096, 1, 1);
+  const mute = liveCtx.createGain(); mute.gain.value = 0;
+  src.connect(proc); proc.connect(mute); mute.connect(liveCtx.destination);
+  proc.onaudioprocess = (e) => {
+    if (!liveActive) return;
+    const copy = new Float32Array(e.inputBuffer.getChannelData(0));
+    if (liveRecording || liveInterruptCandidate) {
+      livePcm.push(copy);
+    } else {
+      livePreRoll.push(copy);
+      livePreRollSamples += copy.length;
+      const cap = Math.round(liveCtx.sampleRate * 0.5);
+      while (livePreRollSamples > cap && livePreRoll.length) {
+        livePreRollSamples -= livePreRoll.shift().length;
+      }
+    }
+  };
+  liveProc = proc;
+  liveActive = true;
+  liveTimer = setInterval(liveTick, 50);
+  $('liveBtn').textContent = 'Stop live conversation';
+  btn.disabled = false;
+  liveWarming = false;
+  setLiveLoading(false);
+  convoHistory = [];
+  prefetchFillerClips();
+  setLiveStatus('Listening... speak now (use headphones)');
+  liveBubble('bot', 'Listening. Speak now, then pause and I will reply.');
+  log('Live conversation started. Speak, then pause.');
+}
+
+function stopLive() {
+  liveActive = false;
+  convoHistory = [];
+  liveGen++;
+  liveBotSpeaking = false;
+  liveInterruptCandidate = false;
+  liveInterruptLoudMs = 0;
+  liveInterruptQuietMs = 0;
+  liveInterimText = '';
+  livePendingWav = null;
+  liveStartCandMs = 0;
+  if (fillerCache.controller) { try { fillerCache.controller.abort(); } catch (e) {} }
+  stopCurrentSpeakSource();
+  if (livePlayerWaiter) { const w = livePlayerWaiter; livePlayerWaiter = null; w(); }
+  if (aborter) aborter.abort();
+  if (liveTimer) clearInterval(liveTimer);
+  liveTimer = null;
+  liveRecording = false;
+  livePcm = [];
+  if (liveProc) { try { liveProc.disconnect(); } catch (e) {} liveProc = null; }
+  if (liveStream) liveStream.getTracks().forEach(t => t.stop());
+  if (liveCtx) liveCtx.close();
+  liveStream = null; liveCtx = null;
+  $('liveBtn').textContent = 'Start live conversation';
+  setLiveStatus('Stopped.');
+  const meter0 = $('liveLevel'); if (meter0) meter0.style.width = '0%';
+  $('player').pause();
+  log('Live conversation stopped.');
+}
+
+$('liveBtn').addEventListener('click', () => { if (liveActive) stopLive(); else startLive(); });
+
+let smileTapTimer = null;
+let kuihDrag = null, kuihDragMoved = false;
+function kuihTap() {
+  if (kuihDragMoved) { kuihDragMoved = false; return; }
+  const el = $('kuihAvatar');
+  if (!el) return;
+  el.classList.add('smile-tap');
+  if (smileTapTimer) clearTimeout(smileTapTimer);
+  smileTapTimer = setTimeout(() => el.classList.remove('smile-tap'), 1600);
+  log('Kuih: hello!');
+  if (!liveActive) startLive();
+}
+$('kuihAvatar').addEventListener('click', kuihTap);
+$('kuihAvatar').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kuihDragMoved = false; kuihTap(); } });
+// Drag the kuih anywhere on screen (click without moving still starts/smiles).
+$('kuihAvatar').addEventListener('pointerdown', (e) => {
+  const el = $('kuihAvatar');
+  const r = el.getBoundingClientRect();
+  kuihDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origLeft: r.left, origTop: r.top, w: r.width, h: r.height };
+  kuihDragMoved = false;
+  el.style.transform = 'none';
+  el.style.left = r.left + 'px';
+  el.style.top = r.top + 'px';
+  try { el.setPointerCapture(e.pointerId); } catch (err) {}
+});
+$('kuihAvatar').addEventListener('pointermove', (e) => {
+  if (!kuihDrag || e.pointerId !== kuihDrag.id) return;
+  const dx = e.clientX - kuihDrag.startX, dy = e.clientY - kuihDrag.startY;
+  if (Math.abs(dx) + Math.abs(dy) > 5) kuihDragMoved = true;
+  const maxLeft = Math.max(0, window.innerWidth - kuihDrag.w);
+  const maxTop = Math.max(0, window.innerHeight - kuihDrag.h);
+  const el = $('kuihAvatar');
+  el.style.left = Math.min(maxLeft, Math.max(0, kuihDrag.origLeft + dx)) + 'px';
+  el.style.top = Math.min(maxTop, Math.max(0, kuihDrag.origTop + dy)) + 'px';
+});
+const endKuihDrag = (e) => { if (kuihDrag && e.pointerId === kuihDrag.id) kuihDrag = null; };
+$('kuihAvatar').addEventListener('pointerup', endKuihDrag);
+$('kuihAvatar').addEventListener('pointercancel', endKuihDrag);
+
+const pipelineCard = $('pipelineCard');
+const pipelineHome = document.createComment('pipeline-home');
+pipelineCard.parentNode.insertBefore(pipelineHome, pipelineCard);
+function openSettings() {
+  $('settingsModal').classList.remove('hidden');
+  $('settingsBox').appendChild(pipelineCard);
+  pipelineCard.classList.remove('hidden');
+}
+function closeSettings() {
+  pipelineCard.classList.add('hidden');
+  pipelineHome.parentNode.insertBefore(pipelineCard, pipelineHome.nextSibling);
+  $('settingsModal').classList.add('hidden');
+}
+$('settingsBtn').addEventListener('click', openSettings);
+$('settingsClose').addEventListener('click', closeSettings);
+$('settingsModal').addEventListener('click', (e) => { if (e.target.id === 'settingsModal') closeSettings(); });
+function openInfo() { $('infoModal').classList.remove('hidden'); }
+function closeInfo() { $('infoModal').classList.add('hidden'); }
+$('infoBtn').addEventListener('click', openInfo);
+$('infoClose').addEventListener('click', closeInfo);
+$('infoModal').addEventListener('click', (e) => { if (e.target.id === 'infoModal') closeInfo(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeSettings(); closeInfo(); } });
+async function saveSettings() {
+  const btn = $('saveSettingsBtn');
+  if (!btn || btn.disabled) return;
+  const wasLive = liveActive;
+  btn.disabled = true;
+  btn.textContent = 'Saving…';
+  if (wasLive) {
+    stopLive();
+  } else {
+    if (aborter) aborter.abort();
+    $('player').pause();
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+  }
+  await loadOptions();
+  log('Settings saved: options reloaded.' + (wasLive ? ' Restarting live conversation…' : ''));
+  if (wasLive) await startLive();
+  btn.textContent = 'Saved ✓';
+  setTimeout(() => {
+    closeSettings();
+    btn.disabled = false;
+    btn.textContent = 'Save';
+  }, 1500);
+}
+$('saveSettingsBtn').addEventListener('click', saveSettings);
+$('llmPreset').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (!v) return;
+  const parts = v.split('|');
+  $('provider').value = parts[0];
+  $('llmModel').value = parts[1];
+  $('llmEndpoint').value = 'llama-local';
+  applyLlmEndpoint();
+  updateLlmFieldsVisibility();
+  log('LLM preset applied: ' + parts[1] + ' via ' + parts[0] + ' at ' + $('llmBase').value + '. Serve that GGUF with your local LLM server --alias ' + parts[1] + '.');
+});
+
+// Qwen2.5-0.5B is the default preset: apply it on load so provider, model, and endpoint fields match.
+document.getElementById('llmPreset').dispatchEvent(new Event('change', { bubbles: true }));
+
+loadOptions();
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+kuih-tts (Python)
+Copyright 2026 Suarify (https://suarify.my). Code licensed under Apache-2.0
+(see LICENSE).
+
+Model weights are not included in this package. They are downloaded at
+runtime from the public Suarify Hugging Face repositories listed in
+src/kuih_tts/voices.py (or supplied by you via model/file options).
+
+Frontend dictionary data under src/kuih_tts/frontend/ is derived from
+Suarify's Python Kuih frontend. Third-party dictionary components remain
+under their respective licenses; see LICENSE.
+
+This is synthetic speech. Please disclose it when used.
+
+MERaLiON acknowledgement and licence (Hokkien voices):
+Copyright 2026 Agency for Science, Technology and Research (A*STAR).
+The development of the Hokkien voices was assisted by MERaLiON, an AI model
+developed by A*STAR (MERaLiON-OmniVoice-Hokkien-TTS), licensed under the
+MERaLiON Public Licence:
+https://huggingface.co/MERaLiON/MERaLiON-OmniVoice-Hokkien-TTS/resolve/main/MERaLiON-Public-Licence-v3.pdf
+The teacher software and derivative works are provided AS IS, without
+warranty of any kind; the creators are not liable for claims arising from
+use of the software, weights or outputs.
+
+No warranty: all models and outputs in this repository are provided
+AS IS, without warranty of any kind, express or implied. Suarify gives
+no warranty or liability cover for any use of these models.
